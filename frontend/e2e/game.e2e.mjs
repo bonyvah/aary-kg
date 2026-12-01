@@ -18,6 +18,27 @@ export default async function run(browser, t) {
   });
   const quiz = (await api(host, "POST", "/quizzes", { title: `Игра ${tag}`, questions: [question(1, 1), question(2, 2), question(3, 3)] })).body;
 
+  // After every question the game waits until the host has ruled on each player who left their
+  // screen (a refresh counts). These tests pardon them and check the flags in the report instead.
+  async function proceed() {
+    const next = host.getByRole("button", { name: "Продолжить" });
+    const suspects = host.locator('section[aria-labelledby="cheaters-title"]');
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
+      if (await mercy.isVisible()) {
+        await mercy.click();
+        await host.getByRole("dialog", { name: "Пощадить" }).getByRole("button", { name: "Пощадить" }).click();
+        await host.waitForTimeout(300);
+      } else if (await next.isEnabled().catch(() => false)) {
+        // suspects can arrive between the check and the click and disable the button again
+        if (await next.click({ timeout: 1500 }).then(() => true, () => false)) return;
+      } else {
+        await host.waitForTimeout(250);
+      }
+    }
+    throw new Error("the host could not continue");
+  }
+
   await host.goto(`${BASE}/host/${quiz.id}`);
   await waitText(host, "Ждём игроков");
   const pin = (await host.locator("p.text-display-xl").innerText()).replace(/\s/g, "");
@@ -77,7 +98,16 @@ export default async function run(browser, t) {
   t.ok("the host screen shows the answers", true);
   const number = async (p) => Number((await text(p)).match(/Вопрос номер (\d)/)[1]);
   const asked = [await number(host)];
-  const tap = (p, i) => p.getByRole("button", { name: SHAPES[i - 1] }).click();
+  // A player who is not in full screen (after a refresh, say) sees a cover first: its button asks
+  // for full screen again.
+  const tap = async (p, i) => {
+    const gate = p.getByRole("alertdialog");
+    if (await gate.isVisible()) {
+      await gate.getByRole("button").click();
+      await gate.waitFor({ state: "detached", timeout: 5000 });
+    }
+    await p.getByRole("button", { name: SHAPES[i - 1] }).click();
+  };
 
   await tap(p1, asked[0]); // the right shape for question n is n
   await tap(p2, 4);
@@ -97,9 +127,9 @@ export default async function run(browser, t) {
   await waitText(p2, "Неверно");
   t.ok("a refresh on the results screen restores it, with the tap remembered", true);
 
-  await host.getByRole("button", { name: "Продолжить" }).click();
-  await waitText(host, "Лидеры");
-  await host.getByRole("button", { name: "Продолжить" }).click();
+  await proceed();
+  await waitText(host, names.aidana); // the leaderboard lists the players
+  await proceed();
   await waitText(host, "Вопрос номер");
   asked.push(await number(host));
   await tap(p1, asked[1]);
@@ -111,18 +141,23 @@ export default async function run(browser, t) {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await waitText(host, "Ответили: 1 из 2");
-  await host.getByRole("button", { name: "Продолжить" }).click(); // the host closes it early
+  await proceed(); // the host closes it early
   await waitText(p2, "Время вышло");
   t.ok("a player who did not answer sees «time is up»", true);
-  await host.getByRole("button", { name: "Продолжить" }).click();
-  await host.getByRole("button", { name: "Продолжить" }).click();
+  await proceed();
+  await proceed();
   await waitText(host, "Вопрос номер");
   asked.push(await number(host));
+  await p1.evaluate(() => {
+    // back on the tab
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
   await tap(p1, asked[2]);
   await tap(p2, asked[2]);
   await waitText(p1, "Верно");
-  await host.getByRole("button", { name: "Продолжить" }).click();
-  await host.getByRole("button", { name: "Продолжить" }).click();
+  await proceed();
+  await proceed();
   await waitText(host, "Победитель");
   await waitText(p1, "Победитель");
   t.ok("host and players reach the podium", true);

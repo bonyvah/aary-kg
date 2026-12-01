@@ -48,14 +48,13 @@ export default async function run(browser, t) {
   await admin.getByRole("button", { name: "Добавить участника" }).click();
   await admin.getByLabel("Имя", { exact: true }).nth(1).fill("Бекболот");
   await admin.getByRole("button", { name: "Сохранить" }).click();
-  await waitText(admin, "Конкурс не сохранён");
+  await waitText(admin, "Выберите хотя бы одного члена жюри");
   t.ok("a contest with no jury is refused", true);
   await admin.getByText(omur.name).click();
   await admin.getByText(gulzat.name).click();
   await admin.getByRole("button", { name: "Сохранить" }).click();
   await admin.waitForURL(/\/contests\/[0-9a-f-]{36}$/);
   const contestId = admin.url().split("/").pop();
-  await waitText(admin, "Организатор");
   await admin.getByRole("button", { name: "Начать оценку" }).click();
   await admin.getByRole("button", { name: "Начать", exact: true }).click();
   await waitText(admin, "Оценка началась");

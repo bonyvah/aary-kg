@@ -1,4 +1,5 @@
-// Sign in, the route guard, and managing users: create (password shown once), disable, enable, sign out.
+// Sign in, the route guard, and managing users: create (password shown once), reset a password,
+// disable, sign out.
 import { ADMIN_LOGIN, ADMIN_PASSWORD, BASE, openMenu, page, signIn, unique, waitText } from "./helpers.mjs";
 
 export default async function run(browser, t) {
@@ -26,7 +27,7 @@ export default async function run(browser, t) {
   const tag = unique();
   const login = `ulan.${tag}`;
   const lastName = `Касымов${tag}`;
-  await p.getByRole("button", { name: "Создать пользователя" }).click();
+  await p.getByRole("button", { name: "Добавить учителя" }).click();
   t.ok("there is no role to pick: admins create regular users only", (await p.locator("dialog[open] select").count()) === 0);
   await p.getByLabel("Имя").fill("Улан");
   await p.getByRole("button", { name: "Создать", exact: true }).click();
@@ -48,13 +49,6 @@ export default async function run(browser, t) {
 
   const row = p.locator("tbody tr", { hasText: lastName });
   t.ok("the list shows first name, then last name", (await row.innerText()).includes(`Улан ${lastName}`));
-  await row.getByRole("button", { name: "Отключить" }).click();
-  await p.getByRole("button", { name: "Отключить", exact: true }).last().click();
-  await waitText(p, "Пользователь отключён");
-  t.ok("a user can be disabled", (await row.innerText()).includes("Отключён"));
-  await row.getByRole("button", { name: "Включить" }).click();
-  await waitText(p, "Пользователь включён");
-  t.ok("and enabled again", (await row.innerText()).includes("Активен"));
   t.ok("a user row has no avatar or initial circle", (await row.locator("td").first().locator("[class*=size-10]").count()) === 0);
 
   // the new user can sign in; the reset password ends that session
@@ -113,13 +107,21 @@ export default async function run(browser, t) {
   t.ok("signing in works with the new login and password", true);
   await other.context().close();
 
-  await row.getByRole("button", { name: "Сбросить пароль" }).click();
-  await p.getByRole("button", { name: "Сбросить", exact: true }).click();
+  // a blank password field: the server generates one
+  await row.getByRole("button", { name: "Изменить" }).click();
+  await p.locator("dialog[open]").getByRole("button", { name: "Сбросить пароль" }).click();
   await waitText(p, "Временный пароль");
   await p.getByRole("button", { name: "Готово" }).click();
   await user.reload();
   await user.waitForURL("**/login");
   t.ok("resetting a password ends that user's open session", true);
+
+  await p.keyboard.press("Escape");
+  await row.getByRole("button", { name: "Отключить" }).click();
+  await p.locator("dialog[open]").getByRole("button", { name: "Отключить", exact: true }).click();
+  await waitText(p, "Учитель отключён");
+  await row.waitFor({ state: "detached" });
+  t.ok("a disabled user leaves the list", true);
 
   await p.reload();
   await p.waitForSelector("table");

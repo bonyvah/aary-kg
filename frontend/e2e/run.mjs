@@ -13,7 +13,8 @@ for (const name of suites) {
     await (await import(`./${name}.e2e.mjs`)).default(browser, report);
   } catch (error) {
     report.failed += 1;
-    console.log(`FAIL ${name} stopped: ${error.message.split("\n")[0]}`);
+    // The first lines name the locator that was waited for: enough to find the step in CI logs.
+    console.log(`FAIL ${name} stopped: ${error.message.split("\n").filter(Boolean).slice(0, 12).join("\n  ")}`);
   }
   if (report.errors.length > 0) {
     report.failed += 1;

@@ -27,7 +27,7 @@
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "jspdf": "4.2.1",
-    "next": "15.5.27",
+    "next": "15.5.29",
     "next-intl": "^4.14.9",
     "qrcode.react": "^4.2.0",
     "react": "19.1.0",
@@ -41,9 +41,14 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.5.27",
+    "eslint-config-next": "15.5.29",
     "playwright": "1.56.1",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "pnpm": {
+    "overrides": {
+      "postcss@<8.5.23": ">=8.5.23 <9"
+    }
   }
 }

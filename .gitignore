@@ -6,3 +6,7 @@ dump.rdb
 .run/
 notes
 .playwright-mcp
+
+# test coverage data
+.coverage
+coverage.xml

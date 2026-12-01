@@ -87,7 +87,7 @@ test: db install ## backend tests (own database and Redis db 15, never your dev 
 	cd backend && uv run pytest -q
 
 check: db install ## every static check: lint, types (pyright, tsc), tests, frontend checks, build, player bundle
-	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q --cov --cov-report=term:skip-covered
 	cd frontend && pnpm lint && pnpm exec tsc --noEmit && pnpm check && pnpm build && pnpm check:bundle
 
 e2e: ## browser tests against the running stack: make e2e LOGIN=<admin> PASSWORD=<password>

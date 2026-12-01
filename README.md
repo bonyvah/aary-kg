@@ -174,7 +174,7 @@ aary-kg/
 
 ## Workflow
 
-- Work happens on `dev`; only the owner touches `main`. No pull requests.
+- Work happens on `dev` (directly or through pull requests into `dev`); only the owner touches `main`.
 - Commits are atomic: one logical change each, building and passing tests at every commit.
 
 ## License

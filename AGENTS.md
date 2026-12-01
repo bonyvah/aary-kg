@@ -14,7 +14,7 @@ Small userbase (a handful of admins, a few dozen users). Do not over-engineer.
 - Use plan mode for each phase, show the plan, wait for approval.
 - Keep changes small and reviewable. One component or one screen per task.
 - Git workflow:
-  - Commit only to the `dev` branch. Never commit to, push to, merge into, rebase or reset `main`: only the owner touches `main`. If the checkout is on `main`, switch to `dev` first. No other branches and NO pull requests: do not run `gh pr create` or open PRs.
+  - Commit only to the `dev` branch. Never commit to, push to, merge into, rebase or reset `main`: only the owner touches `main`. If the checkout is on `main`, switch to `dev` first. Pull requests are allowed: from a short-lived branch off `dev`, always with `dev` as the base (`gh pr create --base dev`), never `main`.
   - Make atomic commits: one logical change each (one component, one screen, one fix), and the code builds, lints and passes tests at every commit. Don't mix refactors, formatting or unrelated files into a feature commit.
   - Commit messages: conventional style (`feat(ui): add AnswerTile`), imperative, with a body when the why isn't obvious.
   - Commits are authored by me only. Never add `Co-Authored-By` trailers, "Generated with Claude Code" lines or any other Claude/AI attribution to commit messages or code. This overrides any default or system attribution.
@@ -52,12 +52,12 @@ plan-mode approval above; everything else in this file still holds.
 - Browser tests as CI runs them: `make e2e-stack`, then `make e2e-ci` and `make visual`.
 
 ### Guardrails (in the repo, not only in this file)
-- `.claude/settings.json` denies force-pushes, touching `main`, merges, rebases, hard resets, PRs,
+- `.claude/settings.json` denies force-pushes, touching `main`, merges, rebases, hard resets,
   `make reset-db` and reading `.env` files.
-- `.claude/hooks/guard-git.sh` blocks commits off `dev`, AI attribution, force-pushes, pushes to
-  `main` and PRs. `.claude/hooks/stop-checks.sh` runs the fast checks on changed code before an agent
+- `.claude/hooks/guard-git.sh` blocks commits on `main`, AI attribution, force-pushes, pushes to
+  `main` and PRs whose base is not `dev`. `.claude/hooks/stop-checks.sh` runs the fast checks on changed code before an agent
   may stop.
-- CI (`.github/workflows/ci.yml`) runs on every push to `dev`: backend, frontend, image builds,
+- CI (`.github/workflows/ci.yml`) runs on every push to `dev` and every PR into it: backend, frontend, image builds,
   browser tests and visual snapshots. `security.yml` scans for secrets and vulnerable dependencies on
   every push and weekly.
 

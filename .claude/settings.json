@@ -10,7 +10,6 @@
       "Bash(git merge:*)",
       "Bash(git rebase:*)",
       "Bash(git reset --hard:*)",
-      "Bash(gh pr create:*)",
       "Bash(make reset-db:*)",
       "Bash(docker compose down -v:*)",
       "Read(./.env)",

@@ -8,11 +8,14 @@ block() { echo "blocked by .claude/hooks/guard-git.sh: $1" >&2; exit 2; }
 
 if grep -Eq '(^|[;&| ])git( -C [^ ]+)? commit' <<<"$cmd"; then
   branch=$(git -C "${CLAUDE_PROJECT_DIR:-.}" branch --show-current 2>/dev/null || true)
-  [ "$branch" = "dev" ] || block "commits go to dev only (on '$branch')"
+  [ "$branch" = "main" ] && block "only the owner commits to main"
   grep -Eqi 'co-authored-by|generated with (claude|ai)' <<<"$cmd" && block "no AI attribution in commit messages"
 fi
 # Only within the push command itself (up to the next ; & |), not the rest of the line.
 grep -Eq '(^|[;&| ])git( -C [^ ]+)? push[^;&|]*( --force| -f( |$)| \+[^ ])' <<<"$cmd" && block "never force-push"
 grep -Eq '(^|[;&| ])git( -C [^ ]+)? push[^;&|]*[ :]main( |$)' <<<"$cmd" && block "only the owner touches main"
-grep -Eq '(^|[;&| ])gh pr create' <<<"$cmd" && block "no pull requests"
+# Pull requests go into dev only.
+if grep -Eq '(^|[;&| ])gh pr create' <<<"$cmd"; then
+  grep -Eq '(--base|-B)[ =]dev( |$)' <<<"$cmd" || block "pull requests need --base dev (never main)"
+fi
 exit 0

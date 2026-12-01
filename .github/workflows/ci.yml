@@ -1,11 +1,13 @@
 name: CI
 
-# Runs on every push to dev and main (there are no pull requests): the same commands a contributor
-# runs locally. Agents commit to dev, so dev is where a broken commit must show up first. The load
-# test stays a local command.
+# Runs on every push to dev and main and on every pull request into dev: the same commands a
+# contributor runs locally. Agents work on dev, so dev is where a broken commit must show up first.
+# The load test stays a local command.
 on:
   push:
     branches: [dev, main]
+  pull_request:
+    branches: [dev]
   workflow_dispatch:
 
 concurrency:
@@ -94,3 +96,4 @@ jobs:
           push: false
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+

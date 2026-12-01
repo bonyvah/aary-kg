@@ -1,11 +1,12 @@
 name: CI
 
-# Runs on every push to main (there are no pull requests): the same commands a contributor runs
-# locally. The browser tests (frontend/e2e) and the load test need a whole running stack and stay
-# local commands.
+# Runs on every push to dev and main (there are no pull requests): the same commands a contributor
+# runs locally. Agents commit to dev, so dev is where a broken commit must show up first. The load
+# test stays a local command.
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

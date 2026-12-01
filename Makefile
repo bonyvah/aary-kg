@@ -11,7 +11,7 @@ export BACKEND_PORT FRONTEND_PORT
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin test check e2e clean reset-db
+.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin test migrations-check check e2e clean reset-db
 
 help: ## show this list
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -83,10 +83,14 @@ admin: ## create an admin: make admin LOGIN=aizhan FIRST=Aizhan LAST=Bekova (pri
 
 # --- checks ----------------------------------------------------------------------------------------
 
+migrations-check: db install ## fail when the models and the migrations disagree (on the tests' database)
+	cd backend && AARY_DATABASE_URL=$${AARY_TEST_DATABASE_URL:-postgresql+asyncpg://postgres:postgres@localhost:5432/aary_test} \
+		AARY_JWT_SECRET=local-check-secret-local-check-secret uv run sh -c 'alembic upgrade head && alembic check'
+
 test: db install ## backend tests (own database and Redis db 15, never your dev data)
 	cd backend && uv run pytest -q
 
-check: db install ## every static check: lint, types (pyright, tsc), tests, frontend checks, build, player bundle
+check: db install migrations-check ## every static check: lint, types (pyright, tsc), migrations, tests, frontend checks, build, player bundle
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q --cov --cov-report=term:skip-covered
 	cd frontend && pnpm lint && pnpm exec tsc --noEmit && pnpm check && pnpm build && pnpm check:bundle
 

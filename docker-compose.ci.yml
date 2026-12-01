@@ -1,0 +1,20 @@
+# The stack the browser tests run against in CI (and `make e2e-stack` locally): the web app is the
+# production build, not the dev server, so pages answer at once and the screenshots are stable.
+# Use: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_IMAGES_URL: http://localhost:9000/aary-images
+    image: aary-frontend-ci
+    working_dir: /app
+    command: ["node", "server.js"]
+    volumes: !reset []
+    environment: !reset {}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+      start_period: 5s

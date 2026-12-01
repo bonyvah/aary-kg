@@ -10,3 +10,7 @@ notes
 # test coverage data
 .coverage
 coverage.xml
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/

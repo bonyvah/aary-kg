@@ -11,7 +11,7 @@ export BACKEND_PORT FRONTEND_PORT
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin seed test migrations-check check audit e2e clean reset-db
+.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin seed test migrations-check check audit e2e e2e-stack e2e-ci visual visual-update clean reset-db
 
 help: ## show this list
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -105,6 +105,28 @@ audit: ## secrets in the git history, known vulnerabilities in the dependencies 
 e2e: ## browser tests against the running stack: make e2e LOGIN=<admin> PASSWORD=<password>
 	@test -n "$(LOGIN)" -a -n "$(PASSWORD)" || { echo 'usage: make e2e LOGIN=<admin login> PASSWORD=<password>'; exit 2; }
 	cd frontend && E2E_BASE_URL=http://localhost:$(FRONTEND_PORT) E2E_LOGIN="$(LOGIN)" E2E_PASSWORD="$(PASSWORD)" pnpm e2e
+
+# --- browser tests in CI's setup: production web app build, seeded data, the Playwright image ---------
+
+E2E_COMPOSE   := $(COMPOSE) -f docker-compose.yml -f docker-compose.ci.yml
+SEED_PASSWORD ?= manas-2026-dev
+PLAYWRIGHT    := docker run --rm --network host --ipc host -u $$(id -u):$$(id -g) -e HOME=/tmp \
+	-v "$(CURDIR)/frontend:/work" -w /work -e E2E_BASE_URL=http://localhost:$(FRONTEND_PORT) \
+	mcr.microsoft.com/playwright:v1.56.1-noble
+
+e2e-stack: ## stop other containers, start the stack the browser tests use (built web app) and seed it
+	@docker ps -q --filter label=com.docker.compose.project | xargs -r docker stop
+	@$(E2E_COMPOSE) up -d --build --wait
+	@$(E2E_COMPOSE) exec -T -e AARY_SEED_PASSWORD="$(SEED_PASSWORD)" backend python -m app.cli seed
+
+e2e-ci: ## every browser test against make e2e-stack, in the Playwright image, as CI runs them
+	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" node e2e/run.mjs
+
+visual: ## compare key screens with the committed screenshots (against make e2e-stack)
+	$(PLAYWRIGHT) npx playwright test
+
+visual-update: ## retake the screenshots after an intended change: the owner looks at them before they are committed
+	$(PLAYWRIGHT) npx playwright test --update-snapshots=all
 
 # --- cleaning --------------------------------------------------------------------------------------
 

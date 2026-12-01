@@ -97,3 +97,38 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
+  # Real browsers against the whole stack (docker-compose.ci.yml: the built web app, seeded data):
+  # the functional browser tests, then the visual snapshots of key screens.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" # the Playwright image has the browsers
+      - run: make e2e-stack
+      - run: make e2e-ci
+      - run: make visual
+      # On failure: the differing screenshots (test-results) and the screenshots this run took
+      # (__screenshots__: new ones are written there when none is committed yet).
+      - name: screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual
+          path: |
+            frontend/test-results/
+            frontend/e2e/visual/__screenshots__/
+          if-no-files-found: ignore
+      - name: backend logs
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml logs --tail=200 backend

@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     String,
     Table,
@@ -95,6 +96,7 @@ class ExamSessionStudent(Base):
 
 class ExamAttempt(Base):
     __tablename__ = "exam_attempts"
+    __table_args__ = (Index("ix_exam_attempts_session_student", "session_id", "student_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exam_sessions.id", ondelete="CASCADE"))
@@ -134,6 +136,7 @@ class ExamAudit(Base):
     """What a teacher or an admin did to a student's exam: rulings, extra attempts, inactivated attempts."""
 
     __tablename__ = "exam_audit"
+    __table_args__ = (Index("ix_exam_audit_session_student", "session_id", "student_id"),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exam_sessions.id", ondelete="CASCADE"))

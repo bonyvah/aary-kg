@@ -25,6 +25,7 @@ from app.schemas.game_admin import (
     DetailPlayer,
     DetailQuestion,
     Edit,
+    Flag,
     GameDetail,
 )
 
@@ -250,7 +251,7 @@ async def detail(session: AsyncSession, game_id: uuid.UUID) -> GameDetail:
             score=p.score,
             adjustment=p.adjustment,
             correct=p.correct,
-            flags=p.flags,
+            flags=[Flag.model_validate(f) for f in p.flags],
             answers=[
                 DetailAnswer(**{k: a[k] for k in ("question", "position", "ms", "points", "correct")})
                 for a in p.answers

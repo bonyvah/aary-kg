@@ -160,7 +160,7 @@ class PlayerQuestion(CamelModel):
 class HostQuestion(PlayerQuestion):
     """The host screen also shows the four answer texts (triangle, diamond, circle, square)."""
 
-    answers: list[str]
+    answers: list[str]  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]
 
 
 class GameSettings(CamelModel):

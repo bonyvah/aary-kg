@@ -23,7 +23,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from redis.asyncio import Redis
 
@@ -89,7 +89,7 @@ class RedisGameStateRepo:
         raise GameError("NO_FREE_PIN")
 
     async def game_id_for_pin(self, pin: str) -> str | None:
-        return await self.r.get(f"pin:{pin}")
+        return cast(str | None, await self.r.get(f"pin:{pin}"))
 
     async def move_pin(self, pin: str, from_id: str, to_id: str) -> bool:
         """Points the PIN at another game, if it is still `from_id`'s (it may have expired and been
@@ -175,7 +175,7 @@ class RedisGameStateRepo:
             await self.r.hincrby(key, player_id, delta)
 
     async def online_players(self, game_id: str) -> set[str]:
-        raw = await self.r.hgetall(f"game:{game_id}:online")
+        raw = cast(dict[str, str], await self.r.hgetall(f"game:{game_id}:online"))
         return {pid for pid, n in raw.items() if int(n) > 0}
 
     # --- answers ---
@@ -187,7 +187,7 @@ class RedisGameStateRepo:
         return bool(stored)
 
     async def get_answers(self, game_id: str, rnd: int) -> dict[str, dict[str, Any]]:
-        raw = await self.r.hgetall(f"game:{game_id}:ans:{rnd}")
+        raw = cast(dict[str, str], await self.r.hgetall(f"game:{game_id}:ans:{rnd}"))
         return {pid: json.loads(v) for pid, v in raw.items()}
 
     async def answer_count(self, game_id: str, rnd: int) -> int:
@@ -203,7 +203,7 @@ class RedisGameStateRepo:
         await pipe.execute()
 
     async def get_results(self, game_id: str, rnd: int) -> dict[str, dict[str, Any]]:
-        raw = await self.r.hgetall(f"game:{game_id}:res:{rnd}")
+        raw = cast(dict[str, str], await self.r.hgetall(f"game:{game_id}:res:{rnd}"))
         return {pid: json.loads(v) for pid, v in raw.items()}
 
     # --- signals and audit ---
@@ -220,7 +220,7 @@ class RedisGameStateRepo:
         return True
 
     async def signal_counts(self, game_id: str) -> dict[str, dict[str, int]]:
-        raw = await self.r.hgetall(f"game:{game_id}:signals")
+        raw = cast(dict[str, str], await self.r.hgetall(f"game:{game_id}:signals"))
         out: dict[str, dict[str, int]] = {}
         for field_, value in raw.items():
             pid, kind = field_.rsplit(":", 1)

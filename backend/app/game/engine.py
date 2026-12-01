@@ -17,7 +17,7 @@ from app.game import anticheat, nicknames
 from app.game import protocol as p
 from app.game.characters import is_character, random_character
 from app.game.hub import Hub
-from app.game.models import FinishedGame, GameError, GameState, PlayerState
+from app.game.models import FinishedGame, GameError, GameState, PlayerState, Scoring
 from app.game.scoring import flat_points, places, points
 from app.game.state_repo import GameStateRepo
 from app.schemas.quiz import DEFAULT_READ_SECONDS
@@ -231,7 +231,7 @@ class GameEngine:
         await self._lobby_updated(game_id)
 
     async def settings(
-        self, game_id: str, show_answers: bool | None = None, scoring: str | None = None
+        self, game_id: str, show_answers: bool | None = None, scoring: Scoring | None = None
     ) -> None:
         """Host, in the lobby: how this game is played. Fixed once it starts."""
         async with self.repo.lock(game_id):

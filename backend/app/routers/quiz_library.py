@@ -58,7 +58,11 @@ async def library(user: TeacherUser, session: Session) -> list[LibraryQuizSummar
 async def read(quiz_id: uuid.UUID, user: TeacherUser, session: Session) -> LibraryQuizOut:
     quiz = await _shared(session, quiz_id)
     return LibraryQuizOut(
-        id=quiz.id, title=quiz.title, image=quiz.image, owner_name=quiz.owner.name, questions=quiz.questions
+        id=quiz.id,
+        title=quiz.title,
+        image=quiz.image,
+        owner_name=quiz.owner.name,
+        questions=[Question.model_validate(q) for q in quiz.questions],
     )
 
 

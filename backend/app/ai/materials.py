@@ -5,6 +5,7 @@ Only the text is read: scanned pages (images) give nothing, and the caller repor
 
 import io
 import zipfile
+from typing import cast
 
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -56,6 +57,7 @@ def _docx(data: bytes) -> str:
 
 def _pptx(data: bytes) -> str:
     from pptx import Presentation
+    from pptx.shapes.autoshape import Shape
 
     try:
         presentation = Presentation(io.BytesIO(data))
@@ -65,7 +67,7 @@ def _pptx(data: bytes) -> str:
     for slide in presentation.slides:
         for shape in slide.shapes:
             if shape.has_text_frame:
-                parts.append(shape.text_frame.text)
+                parts.append(cast(Shape, shape).text_frame.text)
         if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame) is not None:
             parts.append(notes.text)
     return "\n".join(parts)

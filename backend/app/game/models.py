@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 Phase = Literal["lobby", "question", "counts", "leaderboard", "ended"]
+Scoring = Literal["speed", "flat"]
 
 
 class GameError(Exception):
@@ -31,7 +32,7 @@ class GameState:
     next_id: str = ""  # the game the host went on to with the same players, after the podium
     # Chosen by the host in the lobby.
     show_answers: bool = False  # the answer texts on the players' screens too, not only the shapes
-    scoring: str = "speed"  # "speed" or "flat", see app/game/scoring.py
+    scoring: Scoring = "speed"  # "speed" or "flat", see app/game/scoring.py
 
     def dump(self) -> dict[str, Any]:
         return asdict(self)

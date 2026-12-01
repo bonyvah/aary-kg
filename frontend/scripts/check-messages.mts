@@ -3,13 +3,15 @@
 import { readFileSync } from "node:fs";
 
 type Tree = { [key: string]: string | Tree };
-const ky = JSON.parse(readFileSync(new URL("../messages/ky.json", import.meta.url), "utf8")) as Tree & { _todo_review: Record<string, string> };
+const ky = JSON.parse(readFileSync(new URL("../messages/ky.json", import.meta.url), "utf8")) as Tree & { _todo_review?: Record<string, string> };
+// Once every string is reviewed the list is dropped from ky.json: nothing to check then.
+const review = ky._todo_review ?? {};
 
 const at = (path: string): string | Tree | undefined =>
   path.split(".").reduce<string | Tree | undefined>((node, part) => (typeof node === "object" ? node[part] : undefined), ky);
 
 let failed = 0;
-for (const [key, text] of Object.entries(ky._todo_review)) {
+for (const [key, text] of Object.entries(review)) {
   const actual = at(key);
   if (actual !== text) {
     failed += 1;
@@ -20,4 +22,4 @@ if (failed > 0) {
   console.log(`\n${failed} failed`);
   process.exit(1);
 }
-console.log(`ok   ${Object.keys(ky._todo_review).length} Kyrgyz strings to review, all match ky.json`);
+console.log(`ok   ${Object.keys(review).length} Kyrgyz strings to review, all match ky.json`);

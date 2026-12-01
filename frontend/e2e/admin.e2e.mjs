@@ -47,6 +47,8 @@ export default async function run(browser, t) {
   t.ok("the new user's password is shown once", Boolean(password), password ?? "");
   await p.getByRole("button", { name: "Готово" }).click();
 
+  // the list is paged: find the new user by name
+  await p.getByPlaceholder("Поиск по имени или логину").fill(lastName);
   const row = p.locator("tbody tr", { hasText: lastName });
   t.ok("the list shows first name, then last name", (await row.innerText()).includes(`Улан ${lastName}`));
   t.ok("a user row has no avatar or initial circle", (await row.locator("td").first().locator("[class*=size-10]").count()) === 0);

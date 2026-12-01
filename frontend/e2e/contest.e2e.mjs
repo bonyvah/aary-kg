@@ -20,11 +20,13 @@ export default async function run(browser, t) {
   await admin.getByRole("button", { name: "Сохранить" }).click();
   await waitText(admin, "Заполните пустые поля");
   t.ok("an empty quiz is not sent (fields are marked)", true);
-  await admin.getByLabel("Название викторины").fill(`География ${tag}`);
+  // the empty questions sent the editor to the questions view: fill them, then the title in the settings
   await admin.getByLabel("Вопрос", { exact: true }).fill("Столица Кыргызстана?");
   const shapes = ["Красный треугольник", "Синий ромб", "Жёлтый круг", "Зелёный квадрат"];
   for (const [i, answer] of ["Ош", "Бишкек", "Нарын", "Каракол"].entries()) await admin.getByLabel(`Ответ: ${shapes[i]}`).fill(answer);
   await admin.getByRole("radio", { name: /Синий ромб/ }).click();
+  await admin.getByRole("button", { name: "Назад к настройкам" }).click();
+  await admin.getByLabel("Название викторины").fill(`География ${tag}`);
   await admin.getByRole("button", { name: "Сохранить" }).click();
   await admin.waitForURL(/\/dashboard/);
   t.ok("saving a quiz returns to the dashboard", true, admin.url());

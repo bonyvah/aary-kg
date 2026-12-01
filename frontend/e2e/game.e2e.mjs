@@ -20,21 +20,35 @@ export default async function run(browser, t) {
 
   // After every question the game waits until the host has ruled on each player who left their
   // screen (a refresh counts). These tests pardon them and check the flags in the report instead.
+  // The host's screen without digits: the timer and the scores tick, the screen itself stays.
+  const screen = async () => (await text(host)).replace(/\d/g, "");
+  // Presses «Продолжить» and waits until the host's screen really changed. After every question the
+  // game waits until the host has ruled on each player who left their screen (a refresh counts): these
+  // tests pardon them and check the flags in the report instead. Gives up after 30 s.
   async function proceed() {
     const next = host.getByRole("button", { name: "Продолжить" });
     const suspects = host.locator('section[aria-labelledby="cheaters-title"]');
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
       if (await mercy.isVisible()) {
         await mercy.click({ timeout: 5000 });
         await host.locator("dialog[open]").getByRole("button", { name: "Пощадить" }).click({ timeout: 5000 });
         await host.waitForTimeout(300);
-      } else if (await next.isEnabled().catch(() => false)) {
-        // suspects can arrive between the check and the click and disable the button again
-        if (await next.click({ timeout: 1500 }).then(() => true, () => false)) return;
-      } else {
-        await host.waitForTimeout(250);
+        continue;
       }
+      if (await next.isEnabled().catch(() => false)) {
+        const before = await screen();
+        // Suspects can arrive between the check and the click: then the press is refused and repeated.
+        await next.click({ timeout: 1500 }).catch(() => undefined);
+        const changed = await host
+          .waitForFunction((was) => document.body.innerText.replace(/\d/g, "") !== was, before, { timeout: 3000 })
+          .then(() => true, () => false);
+        // New suspects on the next screen are left for the next press.
+        if (changed) return;
+        continue;
+      }
+      await host.waitForTimeout(250);
     }
     throw new Error(`the host could not continue: ${(await text(host)).slice(0, 300)}`);
   }
@@ -156,8 +170,8 @@ export default async function run(browser, t) {
   await tap(p1, asked[2]);
   await tap(p2, asked[2]);
   await waitText(p1, "Верно");
-  await proceed();
-  await proceed();
+  // after the last question: its results, then (with no leaderboard in between) the podium
+  for (let step = 0; step < 3 && !(await text(host)).includes("Победитель"); step += 1) await proceed();
   await waitText(host, "Победитель");
   await waitText(p1, "Победитель");
   t.ok("host and players reach the podium", true);

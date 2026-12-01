@@ -80,7 +80,7 @@ The server is authoritative. The client is never trusted.
 
 ## Design
 
-Kahoot-inspired in feel (bold colors, chunky buttons, shape-coded answer tiles), with its own branding and assets. Players appear as one of eight shape characters (no photos). The design system lives in `design-system/` (tokens, component styles, avatars) and the screen designs in `design-refs/`. See `CLAUDE.md` for the rules.
+Kahoot-inspired in feel (bold colors, chunky buttons, shape-coded answer tiles), with its own branding and assets. Players appear as one of eight shape characters (no photos). The design system lives in `design-system/` (tokens, component styles, avatars) and the screen designs in `design-refs/`. See `AGENTS.md` for the rules.
 
 ## Run locally
 
@@ -145,7 +145,7 @@ GitHub Actions runs the first two groups on every push to `main`.
 
 | | |
 |---|---|
-| `CLAUDE.md` | the rules of the project |
+| `AGENTS.md` | the rules of the project, for people and agents (`CLAUDE.md` imports it) |
 | `docs/admin.md` | what an admin and the superadmin can and cannot do |
 | `docs/protocol.md` | how a live game talks (WebSocket messages, scoring, anti-cheat, rate limits) |
 | `docs/contest-scoring.md` | how a contest is scored and ranked |

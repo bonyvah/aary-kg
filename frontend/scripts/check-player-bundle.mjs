@@ -1,4 +1,4 @@
-// The player side must load no staff or auth code (CLAUDE.md). After `pnpm build`, this reads the
+// The player side must load no staff or auth code (AGENTS.md). After `pnpm build`, this reads the
 // JavaScript the player page ships (root layout + the `/` page) and fails if it contains anything
 // that belongs to the staff side: its API paths, its session code, its cookie.
 // Run: pnpm build && pnpm check:bundle

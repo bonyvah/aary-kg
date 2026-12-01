@@ -11,7 +11,7 @@ export BACKEND_PORT FRONTEND_PORT
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin test migrations-check check e2e clean reset-db
+.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin test migrations-check check audit e2e clean reset-db
 
 help: ## show this list
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -93,6 +93,11 @@ test: db install ## backend tests (own database and Redis db 15, never your dev 
 check: db install migrations-check ## every static check: lint, types (pyright, tsc), migrations, tests, frontend checks, build, player bundle
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q --cov --cov-report=term:skip-covered
 	cd frontend && pnpm lint && pnpm exec tsc --noEmit && pnpm check && pnpm build && pnpm check:bundle
+
+audit: ## secrets in the git history, known vulnerabilities in the dependencies (needs docker, network)
+	docker run --rm -v "$(CURDIR):/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo --no-banner --redact
+	cd backend && uv export --frozen --no-dev --no-hashes -q | uvx pip-audit -r /dev/stdin --disable-pip --no-deps --progress-spinner off
+	cd frontend && pnpm audit --prod
 
 e2e: ## browser tests against the running stack: make e2e LOGIN=<admin> PASSWORD=<password>
 	@test -n "$(LOGIN)" -a -n "$(PASSWORD)" || { echo 'usage: make e2e LOGIN=<admin login> PASSWORD=<password>'; exit 2; }

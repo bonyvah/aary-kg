@@ -1,0 +1,6 @@
+# gitleaks false positives (fingerprint per finding). Test passwords and password alphabets, no secrets.
+64082361cd6e6c131386b22a9c2542599eb6c426:frontend/e2e/admin.e2e.mjs:generic-api-key:92
+64082361cd6e6c131386b22a9c2542599eb6c426:frontend/e2e/admin.e2e.mjs:generic-api-key:95
+034ef192ff0f79ecaf1f2031da406708a5f62985:backend/tests/test_readiness_and_config.py:generic-api-key:7
+887edbb46143df4aa385336d4d2f56c8ce03a570:backend/app/security.py:generic-api-key:15
+4eaaa1e81719a6691b30e27f26a9ae8607b30e22:frontend/src/lib/adminUsers.ts:generic-api-key:23

@@ -1,0 +1,43 @@
+name: Security
+
+# Secrets in the history and known vulnerabilities in the dependencies. Also weekly, because new
+# advisories appear while the code stays the same. Locally: make audit.
+on:
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, not only the last commit
+      # False positives are listed by fingerprint in .gitleaksignore.
+      - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0 git /repo --no-banner --redact
+
+  python-deps:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --frozen --no-dev --no-hashes -q -o requirements.txt
+      - run: uvx pip-audit -r requirements.txt --disable-pip --no-deps --progress-spinner off
+
+  node-deps:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm audit --prod

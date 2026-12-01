@@ -2,6 +2,23 @@
 # production build, not the dev server, so pages answer at once and the screenshots are stable.
 # Use: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait
 services:
+  # MinIO no longer publishes its images (quay.io answers 401), so CI runs SeaweedFS, another
+  # S3-compatible store, under the same service name, port and bucket. No access keys: SeaweedFS
+  # without an S3 config accepts any.
+  minio:
+    image: chrislusf/seaweedfs:3.97
+    entrypoint: ["weed"]
+    command: ["server", "-dir=/data", "-ip=minio", "-ip.bind=0.0.0.0", "-s3", "-s3.port=9000"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:9333/cluster/status && wget -qO /dev/null http://127.0.0.1:9000/"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  minio-bucket:
+    image: chrislusf/seaweedfs:3.97
+    entrypoint: ["sh", "-c"]
+    command: ["echo 's3.bucket.create -name aary-images' | weed shell -master=minio:9333"]
+
   frontend:
     build:
       context: ./frontend

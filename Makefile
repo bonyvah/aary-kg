@@ -11,7 +11,7 @@ export BACKEND_PORT FRONTEND_PORT
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin test migrations-check check audit e2e clean reset-db
+.PHONY: help up down restart status logs db db-stop install env migrate superadmin admin seed test migrations-check check audit e2e clean reset-db
 
 help: ## show this list
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -80,6 +80,9 @@ superadmin: ## create the superadmin: make superadmin LOGIN=aizhan FIRST=Aizhan 
 admin: ## create an admin: make admin LOGIN=aizhan FIRST=Aizhan LAST=Bekova (prints a password once)
 	@test -n "$(LOGIN)" -a -n "$(FIRST)" -a -n "$(LAST)" || { echo 'usage: make admin LOGIN=aizhan FIRST=Aizhan LAST=Bekova'; exit 2; }
 	@$(COMPOSE) exec backend python -m app.cli create-admin --login "$(LOGIN)" --first-name "$(FIRST)" --last-name "$(LAST)"
+
+seed: ## demo accounts (every role, password manas-2026-dev), a group of students and a quiz; dev only, safe to rerun
+	@$(COMPOSE) exec backend python -m app.cli seed
 
 # --- checks ----------------------------------------------------------------------------------------
 

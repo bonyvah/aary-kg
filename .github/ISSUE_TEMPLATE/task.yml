@@ -1,0 +1,49 @@
+name: Task
+description: One unit of work an agent (or a person) can finish and check alone.
+title: "<type>(<area>): <what changes>"
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is true when this is done, from the user's side. One or two sentences.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [backend, frontend player, frontend staff, game engine / anti-cheat, i18n, CI / tooling, docs]
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where
+      description: Routes, endpoints, WebSocket events, files or models it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance checks
+      description: Each one observable and testable (a pytest case, a check script, a browser test, a route to open).
+      placeholder: |
+        - [ ] POST /games with a deleted quiz returns 404 QUIZ_NOT_FOUND (pytest)
+        - [ ] make check passes
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What must not change.
+  - type: checkboxes
+    id: owner
+    attributes:
+      label: Needs the owner
+      description: Ticked = the agent stops and asks before this part (see AGENTS.md, "Factory").
+      options:
+        - label: New visual decision (layout, color, icon, motion) or changed screenshots
+        - label: User-facing wording (Kyrgyz or Russian)
+        - label: An open decision from AGENTS.md (default locale, branding, hosting)

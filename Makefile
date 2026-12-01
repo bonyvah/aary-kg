@@ -120,7 +120,8 @@ e2e-stack: ## stop other containers, start the stack the browser tests use (buil
 	@$(E2E_COMPOSE) exec -T -e AARY_SEED_PASSWORD="$(SEED_PASSWORD)" backend python -m app.cli seed
 
 e2e-ci: ## every browser test against make e2e-stack, in the Playwright image, as CI runs them
-	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" $(PW_IMAGE) node e2e/run.mjs
+	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" \
+		-e E2E_SUPER_LOGIN=seed-super -e E2E_SUPER_PASSWORD="$(SEED_PASSWORD)" $(PW_IMAGE) node e2e/run.mjs
 
 visual: ## compare key screens with the committed screenshots (against make e2e-stack)
 	$(PLAYWRIGHT) $(PW_IMAGE) npx playwright test

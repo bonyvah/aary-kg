@@ -1,6 +1,6 @@
 // A live game with a host and phone-sized players: join by link, refused names, kick,
 // answers, a refresh in the middle, early close, podium, the saved report and the Games tab.
-import { ADMIN_LOGIN, ADMIN_PASSWORD, BASE, PHONE, api, createUser, page, signIn, text, unique, waitText } from "./helpers.mjs";
+import { ADMIN_LOGIN, ADMIN_PASSWORD, BASE, SUPER_LOGIN, SUPER_PASSWORD, PHONE, api, createUser, page, signIn, text, unique, waitText } from "./helpers.mjs";
 
 const SHAPES = ["Красный треугольник", "Синий ромб", "Жёлтый круг", "Зелёный квадрат"];
 
@@ -26,8 +26,8 @@ export default async function run(browser, t) {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
       if (await mercy.isVisible()) {
-        await mercy.click();
-        await host.getByRole("dialog", { name: "Пощадить" }).getByRole("button", { name: "Пощадить" }).click();
+        await mercy.click({ timeout: 5000 });
+        await host.locator("dialog[open]").getByRole("button", { name: "Пощадить" }).click({ timeout: 5000 });
         await host.waitForTimeout(300);
       } else if (await next.isEnabled().catch(() => false)) {
         // suspects can arrive between the check and the click and disable the button again
@@ -36,7 +36,7 @@ export default async function run(browser, t) {
         await host.waitForTimeout(250);
       }
     }
-    throw new Error("the host could not continue");
+    throw new Error(`the host could not continue: ${(await text(host)).slice(0, 300)}`);
   }
 
   await host.goto(`${BASE}/host/${quiz.id}`);
@@ -187,29 +187,37 @@ export default async function run(browser, t) {
   await p1.locator("input").first().waitFor();
   t.ok("leaving the podium returns to the PIN screen", true);
 
-  // --- an admin corrects the finished game; the host sees it and cannot do the same ---
+  // an admin cannot host a game
   const admin = await page(browser, t, "admin");
   await signIn(admin, ADMIN_LOGIN, ADMIN_PASSWORD, "admin");
-  await admin.goto(`${BASE}/admin`);
-  await admin.getByRole("tab", { name: "Игры" }).click();
-  await admin.getByRole("link", { name: `Игра ${tag}` }).click();
-  await admin.waitForURL(/\/admin\/games\//);
-  await waitText(admin, "Журнал исправлений");
-  const row = admin.locator("tbody tr", { hasText: names.aidana });
+  const hosting = await api(admin, "POST", "/games", { quizId: quiz.id });
+  t.ok("an admin cannot host a game", hosting.status === 403, String(hosting.status));
+
+  // --- the superadmin corrects the finished game; the host sees it and cannot do the same ---
+  if (!SUPER_LOGIN || !SUPER_PASSWORD) {
+    console.log("skip game corrections: set E2E_SUPER_LOGIN and E2E_SUPER_PASSWORD");
+    return;
+  }
+  const superadmin = await page(browser, t, "superadmin");
+  await signIn(superadmin, SUPER_LOGIN, SUPER_PASSWORD, "admin");
+  await superadmin.goto(`${BASE}/admin`);
+  await superadmin.getByRole("tab", { name: "Игры" }).click();
+  await superadmin.getByRole("link", { name: `Игра ${tag}` }).click();
+  await superadmin.waitForURL(/\/admin\/games\//);
+  await waitText(superadmin, "Журнал исправлений");
+  const row = superadmin.locator("tbody tr", { hasText: names.aidana });
   await row.getByRole("button", { name: "Изменить", exact: true }).click();
-  await admin.getByLabel("Изменить на").fill("100");
-  await admin.getByRole("button", { name: "Применить" }).click();
-  await waitText(admin, "Сохранено.");
-  t.ok("an admin can add points to a player", /правка: \+100/.test(await admin.locator("tbody").innerText()));
-  await admin.getByRole("button", { name: "Готово" }).click();
-  await waitText(admin, "очки +100");
+  await superadmin.getByLabel("Изменить на").fill("100");
+  await superadmin.getByRole("button", { name: "Применить" }).click();
+  await waitText(superadmin, "Сохранено.");
+  t.ok("the superadmin can add points to a player", /правка: \+100/.test(await superadmin.locator("tbody").innerText()));
+  await superadmin.getByRole("button", { name: "Готово" }).click();
+  await waitText(superadmin, "очки +100");
   t.ok("the correction is in the log", true);
 
   await host.goto(`${BASE}/reports/${gameId}`);
   await waitText(host, "Администратор исправил данные игры");
-  t.ok("the host sees that an admin corrected the game", true);
+  t.ok("the host sees that the game was corrected", true);
   const attempt = await api(host, "POST", `/admin/games/${gameId}/players/${gameId}/adjust`, { delta: 1 });
   t.ok("the host cannot edit the game", attempt.status === 403, String(attempt.status));
-  const hosting = await api(admin, "POST", "/games", { quizId: quiz.id });
-  t.ok("an admin cannot host a game", hosting.status === 403, String(hosting.status));
 }

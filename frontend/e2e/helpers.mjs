@@ -4,6 +4,9 @@ import { chromium } from "playwright";
 export const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 export const ADMIN_LOGIN = process.env.E2E_LOGIN;
 export const ADMIN_PASSWORD = process.env.E2E_PASSWORD;
+// Only the superadmin corrects finished games. Without it those checks are skipped.
+export const SUPER_LOGIN = process.env.E2E_SUPER_LOGIN;
+export const SUPER_PASSWORD = process.env.E2E_SUPER_PASSWORD;
 
 export function requireAdmin() {
   if (!ADMIN_LOGIN || !ADMIN_PASSWORD) {

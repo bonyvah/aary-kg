@@ -13,6 +13,11 @@ for (const name of suites) {
     await (await import(`./${name}.e2e.mjs`)).default(browser, report);
   } catch (error) {
     report.failed += 1;
+    // Every open page as it was when the suite stopped: uploaded by CI with the other screenshots.
+    let shot = 0;
+    for (const context of browser.contexts())
+      for (const p of context.pages())
+        await p.screenshot({ path: `test-results/${name}-${(shot += 1)}.png`, fullPage: true }).catch(() => undefined);
     // The first lines name the locator that was waited for: enough to find the step in CI logs.
     console.log(`FAIL ${name} stopped: ${error.message.split("\n").filter(Boolean).slice(0, 12).join("\n  ")}`);
   }

@@ -111,8 +111,8 @@ e2e: ## browser tests against the running stack: make e2e LOGIN=<admin> PASSWORD
 E2E_COMPOSE   := $(COMPOSE) -f docker-compose.yml -f docker-compose.ci.yml
 SEED_PASSWORD ?= manas-2026-dev
 PLAYWRIGHT    := docker run --rm --network host --ipc host -u $$(id -u):$$(id -g) -e HOME=/tmp \
-	-v "$(CURDIR)/frontend:/work" -w /work -e E2E_BASE_URL=http://localhost:$(FRONTEND_PORT) \
-	mcr.microsoft.com/playwright:v1.56.1-noble
+	-v "$(CURDIR)/frontend:/work" -w /work -e E2E_BASE_URL=http://localhost:$(FRONTEND_PORT)
+PW_IMAGE      := mcr.microsoft.com/playwright:v1.56.1-noble
 
 e2e-stack: ## stop other containers, start the stack the browser tests use (built web app) and seed it
 	@docker ps -q --filter label=com.docker.compose.project | xargs -r docker stop
@@ -120,13 +120,13 @@ e2e-stack: ## stop other containers, start the stack the browser tests use (buil
 	@$(E2E_COMPOSE) exec -T -e AARY_SEED_PASSWORD="$(SEED_PASSWORD)" backend python -m app.cli seed
 
 e2e-ci: ## every browser test against make e2e-stack, in the Playwright image, as CI runs them
-	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" node e2e/run.mjs
+	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" $(PW_IMAGE) node e2e/run.mjs
 
 visual: ## compare key screens with the committed screenshots (against make e2e-stack)
-	$(PLAYWRIGHT) npx playwright test
+	$(PLAYWRIGHT) $(PW_IMAGE) npx playwright test
 
 visual-update: ## retake the screenshots after an intended change: the owner looks at them before they are committed
-	$(PLAYWRIGHT) npx playwright test --update-snapshots=all
+	$(PLAYWRIGHT) $(PW_IMAGE) npx playwright test --update-snapshots=all
 
 # --- cleaning --------------------------------------------------------------------------------------
 

@@ -8,7 +8,7 @@ const API_URL = process.env.API_URL ?? "http://localhost:8000";
 const isProduction = process.env.NODE_ENV === "production";
 
 // Quiz and question images are read straight from the image bucket's public URL (Cloudflare R2;
-// MinIO from docker compose in development). Fixed when the app is built.
+// SeaweedFS from docker compose in development). Fixed when the app is built.
 const IMAGES_URL = (process.env.NEXT_PUBLIC_IMAGES_URL ?? (isProduction ? "" : "http://localhost:9000/aary-images")).replace(/\/$/, "");
 
 function originOf(url: string): string {

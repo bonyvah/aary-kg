@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.4-mini"
     # Generations per teacher per day.
     ai_daily_limit: int = Field(default=20, ge=0, le=1000)
-    # Quiz and question images, in a Cloudflare R2 bucket (any S3-compatible store: MinIO in dev).
+    # Quiz and question images, in a Cloudflare R2 bucket (any S3-compatible store: SeaweedFS in dev).
     # The bucket is read publicly by the browsers; only the backend writes. Empty endpoint: uploads
     # answer IMAGES_NOT_CONFIGURED.
     r2_endpoint: str = ""  # https://<account id>.r2.cloudflarestorage.com

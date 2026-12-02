@@ -21,30 +21,27 @@ services:
       timeout: 3s
       retries: 20
   # Quiz and question images. Stands in for the Cloudflare R2 bucket: the same S3 calls.
-  # Console: http://localhost:9001 (minioadmin / minioadmin).
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: server /data --console-address :9001
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
+  # SeaweedFS, an S3-compatible store (MinIO stopped publishing its images). Without an S3 config it
+  # accepts any access keys and lets anyone read, as the R2 bucket is through its public URL.
+  s3:
+    image: chrislusf/seaweedfs:3.97
+    entrypoint: ["weed"]
+    command: ["server", "-dir=/data", "-ip=s3", "-ip.bind=0.0.0.0", "-s3", "-s3.port=9000"]
+    ports: ["9000:9000"]
+    volumes: [s3data:/data]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 1s
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:9333/cluster/status && wget -qO /dev/null http://127.0.0.1:9000/"]
+      interval: 2s
       timeout: 3s
-      retries: 30
-  # Makes the bucket once, readable by anyone, as the R2 bucket is through its public URL.
-  minio-bucket:
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+      retries: 60
+  # Makes the bucket (a no-op when it exists).
+  s3-bucket:
+    image: chrislusf/seaweedfs:3.97
     depends_on:
-      minio:
+      s3:
         condition: service_healthy
-    entrypoint:
-      - sh
-      - -c
-      - mc alias set local http://minio:9000 minioadmin minioadmin && mc mb --ignore-existing local/aary-images && mc anonymous set download local/aary-images
+    entrypoint: ["sh", "-c"]
+    command: ["echo 's3.bucket.create -name aary-images' | weed shell -master=s3:9333"]
     restart: "no"
 
   # The backend and the web app run from your source folders (bind mounts) and reload on every save.
@@ -61,7 +58,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio-bucket:
+      s3-bucket:
         condition: service_completed_successfully
     environment:
       AARY_ENV: dev
@@ -72,9 +69,9 @@ services:
       # Add a tunnel origin (ngrok) in .env: AARY_ALLOWED_ORIGINS=http://localhost:3000,https://<x>.ngrok-free.dev
       AARY_ALLOWED_ORIGINS: ${AARY_ALLOWED_ORIGINS:-http://localhost:${FRONTEND_PORT:-3000}}
       AARY_TRUSTED_PROXY_HOPS: "0"
-      AARY_R2_ENDPOINT: http://minio:9000
-      AARY_R2_ACCESS_KEY_ID: minioadmin
-      AARY_R2_SECRET_ACCESS_KEY: minioadmin
+      AARY_R2_ENDPOINT: http://s3:9000
+      AARY_R2_ACCESS_KEY_ID: dev
+      AARY_R2_SECRET_ACCESS_KEY: dev
       AARY_R2_BUCKET: aary-images
     volumes:
       - ./backend/app:/app/app
@@ -120,7 +117,7 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  s3data:
   frontend_node_modules:
   frontend_next:
   frontend_corepack:

@@ -72,7 +72,7 @@ The server is authoritative. The client is never trusted.
 | Backend        | FastAPI (Python 3.12+), async, WebSockets           |
 | Database       | PostgreSQL, SQLAlchemy 2.0 (async), Alembic         |
 | Live state     | Redis (game state, PIN TTL, pub/sub, rate limits)  |
-| Images         | Cloudflare R2 (MinIO in local dev), stored as WebP  |
+| Images         | Cloudflare R2 (SeaweedFS in local dev), stored as WebP  |
 | Questions from material, student lists | OpenAI                      |
 | i18n           | next-intl, Kyrgyz and Russian only                  |
 | Auth           | JWT for admin/teacher, game-scoped token for players|
@@ -87,14 +87,14 @@ Kahoot-inspired in feel (bold colors, chunky buttons, shape-coded answer tiles),
 Needs Docker (with compose), [uv](https://docs.astral.sh/uv/), pnpm and Node 22.
 
 ```bash
-make up                                          # Postgres, Redis, MinIO, migrations, backend, web app
+make up                                          # Postgres, Redis, SeaweedFS (S3), migrations, backend, web app
 make superadmin LOGIN=aizhan FIRST=Aizhan LAST=Bekova # first time: prints a password once
 make admin LOGIN=bolot FIRST=Bolot LAST=Asanov        # or create admins from the superadmin's Admins tab
 ```
 
 Neither the superadmin nor an admin uses the platform: sign in as the superadmin at `/login` and create an admin (Admins tab), sign in as that admin and create a teacher (Teachers tab), then sign in as that teacher to build quizzes and host games. Students go in a group (Groups tab first, then the Students tab).
 
-Images work out of the box: MinIO stands in for R2 (console at http://localhost:9001, `minioadmin` / `minioadmin`). Questions from material and student lists need `OPENAI_API_KEY` in `backend/.env`.
+Images work out of the box: SeaweedFS stands in for R2 (S3 at http://localhost:9000, bucket `aary-images`). Questions from material and student lists need `OPENAI_API_KEY` in `backend/.env`.
 
 Then open http://localhost:3000. `make help` lists the rest: `make logs`, `make status`, `make down`,
 `make test`, `make check`, `make e2e`. Without Docker, start your own Postgres and Redis (the URLs
@@ -103,7 +103,7 @@ are in `backend/.env`, created for you from `backend/.env.example`) and use `mak
 By hand, if you prefer separate terminals:
 
 ```bash
-docker compose up -d --wait postgres redis minio  # Postgres, Redis, MinIO
+docker compose up -d --wait postgres redis s3-bucket  # Postgres, Redis, SeaweedFS
 
 cd backend
 cp .env.example .env                              # development settings

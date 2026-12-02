@@ -71,7 +71,7 @@ named by their hash, never changed); browsers read them straight from the bucket
    slash). It also lets the pages load images from there (content security policy).
 
 Without `AARY_R2_ENDPOINT` uploads answer `IMAGES_NOT_CONFIGURED`; quizzes still work without
-images. In development docker compose runs MinIO in place of R2 (console on `localhost:9001`).
+images. In development docker compose runs SeaweedFS in place of R2 (S3 on `localhost:9000`).
 
 ## What the proxy in front must do
 

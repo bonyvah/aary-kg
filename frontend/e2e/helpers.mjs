@@ -72,14 +72,37 @@ let setupAdmin = null;
  * creates here. One admin session is kept for the whole run (sign-in attempts are rate limited).
  * Returns the user's login, password and name.
  */
-export async function createUser(browser, report, login, name) {
+export async function createUser(browser, report, login, name, extra = {}) {
+  const [firstName, ...rest] = name.split(" ");
+  const created = await asAdmin(browser, report, "POST", "/admin/users", {
+    login,
+    firstName,
+    lastName: rest.join(" ") || "Тестов",
+    ...extra,
+  });
+  if (created.status !== 201) throw new Error(`could not create ${login}: ${JSON.stringify(created.body)}`);
+  return { id: created.body.user.id, login, name, password: created.body.password };
+}
+
+/** A group of students, made by the admin: `{ id, name }`. Students go in with createUser(..., { role, groupId }). */
+export async function createGroup(browser, report, name) {
+  const created = await asAdmin(browser, report, "POST", "/admin/groups", { name });
+  if (created.status !== 201) throw new Error(`could not create group ${name}: ${JSON.stringify(created.body)}`);
+  return created.body;
+}
+
+/** Calls the API as the setup admin, signing in once per run. */
+export async function asAdmin(browser, report, method, path, data) {
+  return api(await adminPage(browser, report), method, path, data);
+}
+
+/** The setup admin's page, signed in once per run: also for tests of admin screens. */
+export async function adminPage(browser, report) {
   if (!setupAdmin) {
     setupAdmin = await page(browser, report, "admin (setup)");
     await signIn(setupAdmin, ADMIN_LOGIN, ADMIN_PASSWORD, "admin");
   }
-  const [firstName, ...rest] = name.split(" ");
-  const created = await api(setupAdmin, "POST", "/admin/users", { login, firstName, lastName: rest.join(" ") || "Тестов" });
-  return { login, name, password: created.body.password };
+  return setupAdmin;
 }
 
 /** Calls the API as the signed-in user of this page (same origin, cookies included). */

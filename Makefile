@@ -6,7 +6,15 @@
 
 BACKEND_PORT  ?= 8000
 FRONTEND_PORT ?= 3000
-export BACKEND_PORT FRONTEND_PORT
+# Host ports of the services, for running next to another project that holds the defaults.
+POSTGRES_PORT ?= 5432
+REDIS_PORT    ?= 6379
+S3_PORT       ?= 9000
+export BACKEND_PORT FRONTEND_PORT POSTGRES_PORT REDIS_PORT S3_PORT
+# The backend tests' own database and Redis db, on the ports above.
+AARY_TEST_DATABASE_URL ?= postgresql+asyncpg://postgres:postgres@localhost:$(POSTGRES_PORT)/aary_test
+AARY_TEST_REDIS_URL    ?= redis://localhost:$(REDIS_PORT)/15
+export AARY_TEST_DATABASE_URL AARY_TEST_REDIS_URL
 
 COMPOSE := docker compose
 
@@ -87,7 +95,7 @@ seed: ## demo accounts (every role, password manas-2026-dev), a group of student
 # --- checks ----------------------------------------------------------------------------------------
 
 migrations-check: db install ## fail when the models and the migrations disagree (on the tests' database)
-	cd backend && AARY_DATABASE_URL=$${AARY_TEST_DATABASE_URL:-postgresql+asyncpg://postgres:postgres@localhost:5432/aary_test} \
+	cd backend && AARY_DATABASE_URL=$(AARY_TEST_DATABASE_URL) \
 		AARY_JWT_SECRET=local-check-secret-local-check-secret uv run sh -c 'alembic upgrade head && alembic check'
 
 test: db install ## backend tests (own database and Redis db 15, never your dev data)

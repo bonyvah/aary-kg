@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: aary
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d aary"]
@@ -14,7 +14,7 @@ services:
       retries: 20
   redis:
     image: redis:7
-    ports: ["6379:6379"]
+    ports: ["${REDIS_PORT:-6379}:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 1s
@@ -27,7 +27,7 @@ services:
     image: chrislusf/seaweedfs:3.97
     entrypoint: ["weed"]
     command: ["server", "-dir=/data", "-ip=s3", "-ip.bind=0.0.0.0", "-s3", "-s3.port=9000"]
-    ports: ["9000:9000"]
+    ports: ["${S3_PORT:-9000}:9000"]
     volumes: [s3data:/data]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:9333/cluster/status && wget -qO /dev/null http://127.0.0.1:9000/"]
@@ -94,7 +94,7 @@ services:
     working_dir: /app
     environment:
       API_URL: http://backend:8000
-      NEXT_PUBLIC_IMAGES_URL: http://localhost:9000/aary-images
+      NEXT_PUBLIC_IMAGES_URL: http://localhost:${S3_PORT:-9000}/aary-images
       NEXT_TELEMETRY_DISABLED: "1"
       # Files saved on the host do not send events into the container reliably everywhere.
       WATCHPACK_POLLING: "true"

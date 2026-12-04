@@ -94,7 +94,9 @@ make admin LOGIN=bolot FIRST=Bolot LAST=Asanov        # or create admins from th
 
 Neither the superadmin nor an admin uses the platform: sign in as the superadmin at `/login` and create an admin (Admins tab), sign in as that admin and create a teacher (Teachers tab), then sign in as that teacher to build quizzes and host games. Students go in a group (Groups tab first, then the Students tab).
 
-Images work out of the box: SeaweedFS stands in for R2 (S3 at http://localhost:9000, bucket `aary-images`). Questions from material and student lists need `OPENAI_API_KEY` in `backend/.env`.
+Images work out of the box: SeaweedFS stands in for R2 (S3 at http://localhost:9000, bucket `aary-images`).
+
+Ports taken by another project? Set any of them in the root `.env` or the environment: `FRONTEND_PORT` (3000), `BACKEND_PORT` (8000), `POSTGRES_PORT` (5432), `REDIS_PORT` (6379), `S3_PORT` (9000). `make test` and `make check` follow `POSTGRES_PORT` and `REDIS_PORT`; the image URL follows `S3_PORT`. Questions from material and student lists need `OPENAI_API_KEY` in `backend/.env`.
 
 Then open http://localhost:3000. `make help` lists the rest: `make logs`, `make status`, `make down`,
 `make test`, `make check`, `make e2e`. Without Docker, start your own Postgres and Redis (the URLs

@@ -131,11 +131,14 @@ e2e-ci: ## every browser test against make e2e-stack, in the Playwright image, a
 	$(PLAYWRIGHT) -e E2E_LOGIN=seed-admin -e E2E_PASSWORD="$(SEED_PASSWORD)" \
 		-e E2E_SUPER_LOGIN=seed-super -e E2E_SUPER_PASSWORD="$(SEED_PASSWORD)" $(PW_IMAGE) node e2e/run.mjs
 
+# The game screens are played by the seeded teacher.
+VISUAL_ENV := -e E2E_TEACHER_LOGIN=seed-teacher -e E2E_TEACHER_PASSWORD="$(SEED_PASSWORD)"
+
 visual: ## compare key screens with the committed screenshots (against make e2e-stack)
-	$(PLAYWRIGHT) $(PW_IMAGE) npx playwright test
+	$(PLAYWRIGHT) $(VISUAL_ENV) $(PW_IMAGE) npx playwright test
 
 visual-update: ## retake the screenshots after an intended change: the owner looks at them before they are committed
-	$(PLAYWRIGHT) $(PW_IMAGE) npx playwright test --update-snapshots=all
+	$(PLAYWRIGHT) $(VISUAL_ENV) $(PW_IMAGE) npx playwright test --update-snapshots=all
 
 # --- cleaning --------------------------------------------------------------------------------------
 

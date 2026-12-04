@@ -115,18 +115,18 @@ export async function api(p, method, path, data) {
  * Presses «Продолжить» on the host's screen and waits until that screen really changed (the timer and
  * the scores tick, so digits are ignored). After every question the game waits until the host has
  * ruled on each player who left their screen (a refresh counts): this pardons them, the tests check
- * the flags in the report instead. Gives up after 30 s.
+ * the flags in the report instead. Gives up after 30 s. `labels`: the buttons in another language.
  */
-export async function hostProceed(host) {
+export async function hostProceed(host, labels = { next: "Продолжить", mercy: "Пощадить" }) {
   const screen = async () => (await text(host)).replace(/\d/g, "");
-  const next = host.getByRole("button", { name: "Продолжить" });
+  const next = host.getByRole("button", { name: labels.next });
   const suspects = host.locator('section[aria-labelledby="cheaters-title"]');
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
-    const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
+    const mercy = suspects.getByRole("button", { name: labels.mercy }).first();
     if (await mercy.isVisible()) {
       await mercy.click({ timeout: 5000 });
-      await host.locator("dialog[open]").getByRole("button", { name: "Пощадить" }).click({ timeout: 5000 });
+      await host.locator("dialog[open]").getByRole("button", { name: labels.mercy }).click({ timeout: 5000 });
       await host.waitForTimeout(300);
       continue;
     }

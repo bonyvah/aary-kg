@@ -110,3 +110,41 @@ export async function api(p, method, path, data) {
   const response = await p.request.fetch(`${BASE}/api${path}`, { method, data });
   return { status: response.status(), body: await response.json().catch(() => null) };
 }
+
+/**
+ * Presses «Продолжить» on the host's screen and waits until that screen really changed (the timer and
+ * the scores tick, so digits are ignored). After every question the game waits until the host has
+ * ruled on each player who left their screen (a refresh counts): this pardons them, the tests check
+ * the flags in the report instead. Gives up after 30 s.
+ */
+export async function hostProceed(host) {
+  const screen = async () => (await text(host)).replace(/\d/g, "");
+  const next = host.getByRole("button", { name: "Продолжить" });
+  const suspects = host.locator('section[aria-labelledby="cheaters-title"]');
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
+    if (await mercy.isVisible()) {
+      await mercy.click({ timeout: 5000 });
+      await host.locator("dialog[open]").getByRole("button", { name: "Пощадить" }).click({ timeout: 5000 });
+      await host.waitForTimeout(300);
+      continue;
+    }
+    if (await next.isEnabled().catch(() => false)) {
+      const before = await screen();
+      // Suspects can arrive between the check and the click: then the press is refused and repeated.
+      await next.click({ timeout: 1500 }).catch(() => undefined);
+      const changed = await host
+        .waitForFunction((was) => document.body.innerText.replace(/\d/g, "") !== was, before, { timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+      // New suspects on the next screen are left for the next press.
+      if (changed) return;
+      continue;
+    }
+    await host.waitForTimeout(250);
+  }
+  throw new Error(`the host could not continue: ${(await text(host)).slice(0, 300)}`);
+}

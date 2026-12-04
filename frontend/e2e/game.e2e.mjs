@@ -1,6 +1,6 @@
 // A live game with a host and phone-sized players: join by link, refused names, kick,
 // answers, a refresh in the middle, early close, podium, the saved report and the Games tab.
-import { ADMIN_LOGIN, ADMIN_PASSWORD, BASE, SUPER_LOGIN, SUPER_PASSWORD, PHONE, api, createUser, page, signIn, text, unique, waitText } from "./helpers.mjs";
+import { ADMIN_LOGIN, ADMIN_PASSWORD, BASE, SUPER_LOGIN, SUPER_PASSWORD, PHONE, api, createUser, hostProceed, page, signIn, text, unique, waitText } from "./helpers.mjs";
 
 const SHAPES = ["Красный треугольник", "Синий ромб", "Жёлтый круг", "Зелёный квадрат"];
 
@@ -18,40 +18,7 @@ export default async function run(browser, t) {
   });
   const quiz = (await api(host, "POST", "/quizzes", { title: `Игра ${tag}`, questions: [question(1, 1), question(2, 2), question(3, 3)] })).body;
 
-  // After every question the game waits until the host has ruled on each player who left their
-  // screen (a refresh counts). These tests pardon them and check the flags in the report instead.
-  // The host's screen without digits: the timer and the scores tick, the screen itself stays.
-  const screen = async () => (await text(host)).replace(/\d/g, "");
-  // Presses «Продолжить» and waits until the host's screen really changed. After every question the
-  // game waits until the host has ruled on each player who left their screen (a refresh counts): these
-  // tests pardon them and check the flags in the report instead. Gives up after 30 s.
-  async function proceed() {
-    const next = host.getByRole("button", { name: "Продолжить" });
-    const suspects = host.locator('section[aria-labelledby="cheaters-title"]');
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-      const mercy = suspects.getByRole("button", { name: "Пощадить" }).first();
-      if (await mercy.isVisible()) {
-        await mercy.click({ timeout: 5000 });
-        await host.locator("dialog[open]").getByRole("button", { name: "Пощадить" }).click({ timeout: 5000 });
-        await host.waitForTimeout(300);
-        continue;
-      }
-      if (await next.isEnabled().catch(() => false)) {
-        const before = await screen();
-        // Suspects can arrive between the check and the click: then the press is refused and repeated.
-        await next.click({ timeout: 1500 }).catch(() => undefined);
-        const changed = await host
-          .waitForFunction((was) => document.body.innerText.replace(/\d/g, "") !== was, before, { timeout: 3000 })
-          .then(() => true, () => false);
-        // New suspects on the next screen are left for the next press.
-        if (changed) return;
-        continue;
-      }
-      await host.waitForTimeout(250);
-    }
-    throw new Error(`the host could not continue: ${(await text(host)).slice(0, 300)}`);
-  }
+  const proceed = () => hostProceed(host);
 
   await host.goto(`${BASE}/host/${quiz.id}`);
   await waitText(host, "Ждём игроков");

@@ -3,7 +3,7 @@ import { launch, requireAdmin, Report } from "./helpers.mjs";
 
 requireAdmin();
 const only = process.argv[2];
-const suites = ["admin", "contest", "game", "exam"].filter((name) => !only || name === only);
+const suites = ["admin", "contest", "game", "exam", "survey"].filter((name) => !only || name === only);
 
 const browser = await launch();
 let failed = 0;

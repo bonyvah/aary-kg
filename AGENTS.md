@@ -24,7 +24,7 @@ Small userbase (a handful of admins, a few dozen users). Do not over-engineer.
 
 ## Factory (agents working unattended)
 
-Agents may take a GitHub issue made from the Task template (`.github/ISSUE_TEMPLATE/task.yml`) and
+Agents may take a GitHub issue made from the Task or Bug template (`.github/ISSUE_TEMPLATE/`) and
 finish it without the owner watching. The issue's acceptance checks are the spec and replace the
 plan-mode approval above; everything else in this file still holds.
 
@@ -33,6 +33,9 @@ plan-mode approval above; everything else in this file still holds.
   coverage floor (95%), eslint, tsc, the `pnpm check` scripts, the build and the player bundle check.
 - New behavior has tests: pytest for the backend (game engine and anti-cheat rules always), a check
   script or a browser test (`frontend/e2e`) for the frontend.
+- A bug fix comes with a regression test written first: it reproduces the bug, fails without the fix
+  and passes with it (pytest, or a browser test when the bug is only visible in the browser). Name the
+  issue in the test's docstring or comment.
 - A model change comes with its Alembic migration (`alembic check` fails otherwise).
 - New UI strings exist in both `messages/ru.json` and `messages/ky.json`; new Kyrgyz strings are listed
   in `_todo_review`.

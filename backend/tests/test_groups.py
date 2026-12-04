@@ -82,7 +82,8 @@ async def test_disabled_students_are_not_counted_and_do_not_block_delete(as_user
     assert (await admin.delete(f"/admin/groups/{group['id']}")).status_code == 204
     async with SessionLocal() as s:
         for user_id in (active.id, gone.id):
-            assert (await s.get(User, user_id)).group_id is None
+            user = await s.get(User, user_id)
+            assert user is not None and user.group_id is None
 
 
 async def test_teachers_see_groups_but_do_not_change_them(as_user):

@@ -16,8 +16,10 @@ STUDENT = {"firstName": "Адилет", "lastName": "Бакыт уулу", "logi
 
 def _xlsx(rows: list[list[object]]) -> bytes:
     workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
     for row in rows:
-        workbook.active.append(row)
+        sheet.append(row)
     out = io.BytesIO()
     workbook.save(out)
     return out.getvalue()

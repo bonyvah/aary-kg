@@ -87,6 +87,7 @@ class Room:
     def __init__(self, base, client, game, host_client):
         self.base, self.client, self.game, self.host_client = base, client, game, host_client
         self.peers: list[Peer] = []
+        self.quiz_id = ""
 
     async def ticket(self, staff=None, game_id=None):
         r = await (staff or self.host_client).post(f"/games/{game_id or self.game['gameId']}/host-ticket")

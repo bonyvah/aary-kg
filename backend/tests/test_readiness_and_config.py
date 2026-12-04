@@ -12,7 +12,7 @@ GOOD = {
 
 
 def settings(**over):
-    return Settings(_env_file=None, **{**GOOD, **over})
+    return Settings(_env_file=None, **{**GOOD, **over})  # pyright: ignore[reportCallIssue]  # runtime-only pydantic-settings argument
 
 
 # --- readiness ------------------------------------------------------------------------------
@@ -86,7 +86,7 @@ async def test_the_app_will_not_start_with_unsafe_production_settings(monkeypatc
 
 def test_short_secrets_are_refused_by_every_environment():
     with pytest.raises(ValueError):
-        Settings(_env_file=None, jwt_secret="short")
+        Settings(_env_file=None, jwt_secret="short")  # pyright: ignore[reportCallIssue]  # runtime-only pydantic-settings argument
 
 
 def test_allowed_origins_are_normalised():

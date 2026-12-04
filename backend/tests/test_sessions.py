@@ -48,7 +48,8 @@ async def test_token_claims_and_forgeries():
 async def test_user_from_token_checks_the_database_every_time():
     user = await make_user("aizhan")
     async with SessionLocal() as s:
-        assert (await user_from_token(s, create_token(str(user.id), 0))).login == "aizhan"
+        found = await user_from_token(s, create_token(str(user.id), 0))
+        assert found is not None and found.login == "aizhan"
         assert await user_from_token(s, create_token(str(user.id), 1)) is None  # a version that never existed
         assert await user_from_token(s, create_token(str(user.id), -1)) is None
         assert await user_from_token(s, create_token("not-a-uuid", 0)) is None

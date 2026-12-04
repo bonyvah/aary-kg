@@ -249,6 +249,7 @@ async def test_removing_a_player_closes_the_ranks_up(finished):
 async def test_a_game_that_is_still_being_played_cannot_be_edited(finished):
     f = finished
     live = await get_engine().repo.get_game(f.gid)
+    assert live is not None
     live.phase = "leaderboard"
     await get_engine().repo.save_game(live)
     for call in (

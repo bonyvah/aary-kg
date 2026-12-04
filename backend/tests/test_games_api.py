@@ -136,6 +136,7 @@ async def play_to_the_end(game, players, started=False):
             if r < len(answers) and answers[r]:
                 await engine.answer(gid, pid, answers[r])
         state = await engine.repo.get_game(gid)
+        assert state is not None
         if state.phase == "question":
             await engine.next(gid)
         for cheater in (await engine.host_snapshot(gid)).cheaters or []:

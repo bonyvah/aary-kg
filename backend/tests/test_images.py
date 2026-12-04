@@ -7,7 +7,7 @@ from app import images
 from app.config import get_settings
 
 
-def picture(size=(40, 30), fmt="PNG", mode="RGB", color="red", **save) -> bytes:
+def picture(size=(40, 30), fmt="PNG", mode="RGB", color: str | tuple[int, ...] = "red", **save) -> bytes:
     out = io.BytesIO()
     Image.new(mode, size, color).save(out, fmt, **save)
     return out.getvalue()
@@ -40,6 +40,13 @@ def test_a_phone_photo_is_turned_upright_and_loses_its_metadata():
     assert not out.getexif()
 
 
+def pixel(image: Image.Image, xy: tuple[int, int]) -> tuple[int, ...]:
+    """One RGB(A) pixel: `getpixel` is typed for every mode, a single band included."""
+    value = image.getpixel(xy)
+    assert isinstance(value, tuple)
+    return value
+
+
 def halves(size, first, second, *, across: bool) -> bytes:
     """A picture in two colours: left and right halves when `across`, top and bottom otherwise."""
     image = Image.new("RGB", size, second)
@@ -61,8 +68,8 @@ def test_the_cut_follows_x_on_a_wide_picture():
     left = decoded(images.encode(wide, x=0)).convert("RGB")
     right = decoded(images.encode(wide, x=1)).convert("RGB")
     assert left.size == right.size == (356, 200)
-    assert left.getpixel((178, 100))[0] > 200  # all red
-    assert right.getpixel((178, 100))[2] > 200  # all blue
+    assert pixel(left, (178, 100))[0] > 200  # all red
+    assert pixel(right, (178, 100))[2] > 200  # all blue
 
 
 def test_the_cut_follows_y_on_a_tall_picture():
@@ -70,8 +77,8 @@ def test_the_cut_follows_y_on_a_tall_picture():
     top = decoded(images.encode(tall, y=0)).convert("RGB")
     bottom = decoded(images.encode(tall, y=1)).convert("RGB")
     assert top.size == (200, 112)
-    assert top.getpixel((100, 56))[0] > 200
-    assert bottom.getpixel((100, 56))[2] > 200
+    assert pixel(top, (100, 56))[0] > 200
+    assert pixel(bottom, (100, 56))[2] > 200
 
 
 def test_transparency_is_kept():
@@ -118,7 +125,7 @@ async def test_the_frame_is_sent_with_the_upload(as_user, bucket):
     wide = halves((800, 200), "red", "blue", across=True)
     r = await c.post("/images", files={"file": ("w.png", wide, "image/png")}, data={"x": "1"})
     assert r.status_code == 201, r.text
-    assert decoded(bucket[r.json()["id"]]).convert("RGB").getpixel((178, 100))[2] > 200
+    assert pixel(decoded(bucket[r.json()["id"]]).convert("RGB"), (178, 100))[2] > 200
     bad = await c.post("/images", files={"file": ("w.png", wide, "image/png")}, data={"x": "1.5"})
     assert (bad.status_code, bad.json()["code"]) == (422, "VALIDATION_ERROR")
 

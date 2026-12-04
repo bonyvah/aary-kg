@@ -182,7 +182,9 @@ def test_a_pptx_notes_slide_without_a_notes_placeholder_is_still_read():
 
     deck = Presentation(io.BytesIO(_pptx(LESSON)))
     notes = deck.slides[0].notes_slide
-    notes.notes_placeholder._element.getparent().remove(notes.notes_placeholder._element)
+    placeholder = notes.notes_placeholder
+    assert placeholder is not None
+    placeholder._element.getparent().remove(placeholder._element)
     out = io.BytesIO()
     deck.save(out)
 

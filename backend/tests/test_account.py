@@ -75,6 +75,7 @@ async def test_the_name_in_another_alphabet_is_refused(as_user):
     c, user = await as_user("zzz-login")
     async with SessionLocal() as s:
         u = await repo.get(s, user.id)
+        assert u is not None
         u.first_name, u.last_name = "Өмүр", "Асанова"
         await s.commit()
     for password in ["Omur12345", "ömür-12345", "ОМҮР12345", "asanova-1", "Asanova1"]:

@@ -1,5 +1,7 @@
 """Ported from frontend/scripts/check-scoring.mts: the same hand-worked numbers."""
 
+from fractions import Fraction
+
 from app.services.contest_scoring import (
     entry_breakdown,
     hundredths,
@@ -55,8 +57,15 @@ def test_incomplete_sheet_does_not_count():
     assert ranked[0]["finalScore"] is None
 
 
+def score(criteria, sheet) -> Fraction:
+    """A complete sheet always has a score."""
+    result = juror_entry_score(criteria, sheet)
+    assert result is not None
+    return result
+
+
 def test_weighted_score():
-    assert hundredths(juror_entry_score(CRITERIA, {"c1": 5, "c2": 4, "c3": 5})) == 470  # 4.7
+    assert hundredths(score(CRITERIA, {"c1": 5, "c2": 4, "c3": 5})) == 470  # 4.7
 
 
 def test_rounding_is_half_up_and_exact():
@@ -96,7 +105,7 @@ def test_coefficients_only_matter_as_a_ratio():
     scaled = [{**c, "coefficient": c["coefficient"] / 10} for c in CRITERIA]  # 0.4 / 0.3 / 0.3
     assert juror_entry_score(scaled, sheet) == juror_entry_score(CRITERIA, sheet)
     equal = [{"id": i, "name": i, "coefficient": 1} for i in ("c1", "c2", "c3")]
-    assert hundredths(juror_entry_score(equal, sheet)) == 467  # (5 + 4 + 5) / 3
+    assert hundredths(score(equal, sheet)) == 467  # (5 + 4 + 5) / 3
 
 
 def test_coefficient_range_and_decimals():

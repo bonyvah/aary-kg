@@ -106,6 +106,7 @@ async def test_fifty_players_join_at_once_with_unique_names(env):  # noqa: F811
     results = await asyncio.gather(
         *(env.engine.join(state.pin, f"Player{i:02d}") for i in range(50)), return_exceptions=True
     )
-    assert not [r for r in results if isinstance(r, Exception)]
+    joined = [r for r in results if not isinstance(r, BaseException)]
+    assert len(joined) == 50, [r for r in results if isinstance(r, BaseException)]
     assert await env.repo.player_count(state.id) == 50
-    assert len({p.id for _, p in results}) == 50
+    assert len({p.id for _, p in joined}) == 50

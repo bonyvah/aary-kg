@@ -2,8 +2,6 @@
 
 A Kahoot-inspired live quiz platform with stricter anti-cheat, plus timed exams for student groups and a jury-based contest mode. Built for a small community: a handful of admins, a limited number of teachers and students, and players who just join with a PIN.
 
-> Status: all six build phases are done. What is left is yours to decide (hosting, branding, the final Kyrgyz wording) and a first real run of the container images, see `docs/deploy.md`.
-
 ## What it does
 
 The interface is available in Kyrgyz and Russian.

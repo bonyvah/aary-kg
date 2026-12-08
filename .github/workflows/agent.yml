@@ -1,0 +1,140 @@
+name: agent
+
+on:
+  issues:
+    types: [labeled]
+  # Manual retry or backfill: run the agent on an issue without relabeling it.
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number
+        required: true
+        type: number
+
+# Default to nothing; each job asks for what it needs.
+permissions: {}
+
+env:
+  TRIGGER_LABEL: agent:ready
+  RUNNING_LABEL: agent:running
+  BASE_BRANCH: dev
+
+jobs:
+  gate:
+    # Cheap checks before anything expensive starts. Most label events end here.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'agent:ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write          # swap labels, comment
+      pull-requests: read    # look for an existing agent PR
+    outputs:
+      issue: ${{ steps.check.outputs.issue }}
+      branch: ${{ steps.check.outputs.branch }}
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          ENABLED: ${{ vars.FACTORY_ENABLED }}   # kill switch: repo variable, not a code change
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = Number(context.payload.inputs?.issue ?? context.payload.issue.number);
+            const stop = (why) => { core.notice(`skip #${number}: ${why}`); core.setOutput('go', 'false'); };
+
+            if (process.env.ENABLED !== 'true') return stop('FACTORY_ENABLED is not true');
+
+            // Only people with write access may start an agent (labels can be set by triage roles too).
+            const actor = context.actor;
+            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
+            if (!['admin', 'write', 'maintain'].includes(perm.permission)) return stop(`${actor} has ${perm.permission}`);
+
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number });
+            if (issue.state !== 'open') return stop('issue is closed');
+            if (issue.pull_request) return stop('that is a PR, not an issue');
+            if (issue.labels.some((l) => l.name === process.env.RUNNING_LABEL)) return stop('already running');
+
+            // The template is the spec: no acceptance checks, no run.
+            if (!/### Acceptance checks\s+[\s\S]*- \[ \]/.test(issue.body ?? '')) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number,
+                body: 'Agent not started: the issue has no acceptance checks. Use the Task or Bug template.' });
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
+              return stop('no acceptance checks');
+            }
+
+            const branch = `agent/issue-${number}`;
+            const { data: prs } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${branch}` });
+            if (prs.length) return stop(`PR #${prs[0].number} is already open`);
+
+            // Claim the issue: running label on, trigger label off (relabel = retry later).
+            await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: [process.env.RUNNING_LABEL] });
+            await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
+
+            core.setOutput('issue', String(number));
+            core.setOutput('branch', branch);
+            core.setOutput('go', 'true');
+
+  run:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90       # hard ceiling on cost; tune after real runs
+    # One run per issue at a time; a second trigger waits instead of racing on the same branch.
+    concurrency:
+      group: agent-issue-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: false
+    permissions:
+      contents: read          # pushes go through the App token below, not GITHUB_TOKEN
+      issues: write
+    steps:
+      # PRs and pushes made with GITHUB_TOKEN do NOT trigger other workflows, so CI would never run
+      # on the agent's PR. A GitHub App token avoids that and can be scoped to this repo.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+
+      - name: Branch
+        env:
+          BRANCH: ${{ needs.gate.outputs.branch }}
+        run: |
+          git config user.name  "factory[bot]"
+          git config user.email "factory[bot]@users.noreply.github.com"
+          # A retry continues the earlier branch instead of starting over.
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git switch --track "origin/$BRANCH"
+          else
+            git switch -c "$BRANCH"
+          fi
+
+      - name: Agent
+        run: echo "piece 2 goes here"
+
+      # Always release the claim; say what happened on the issue.
+      - name: Release
+        if: always()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          OUTCOME: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = Number(process.env.ISSUE);
+            await github.rest.issues.removeLabel({ owner, repo, issue_number, name: process.env.RUNNING_LABEL }).catch(() => {});
+            if (process.env.OUTCOME !== 'success') {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:failed'] });
+              await github.rest.issues.createComment({ owner, repo, issue_number,
+                body: `Agent run ended: **${process.env.OUTCOME}**. Logs: ${process.env.RUN_URL}` });
+            }

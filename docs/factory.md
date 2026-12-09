@@ -72,3 +72,28 @@ factory uses to push and comment. They are setup, not tuning.
 
 Set `FACTORY_ENABLED` to anything but `true` (or delete it). Nothing new
 starts. Set it back to `true` to resume.
+
+## Troubleshooting
+
+Start with the run's step summary (Actions > the run) and the latest comment on
+the issue or PR. The gate step prints `skip: <reason>` as a notice.
+
+- **Skipped `agent` runs are normal.** Every label and every comment starts a
+  run; the gate skips the ones that do not count, at no cost. Ignore them.
+- **The gate skips the run.** Read the `skip:` notice. Causes:
+  - Kill switch: `FACTORY_ENABLED` is not `true`. Set it, then label again.
+  - No write access: the person who labelled or commented has none. Do it
+    yourself. Nothing is posted.
+  - No acceptance checks: the issue comment says so and `agent:ready` is
+    removed. Add the checks (Task or Bug template), then label again.
+  - Daily limit: the issue comment says so and `agent:ready` is removed. Wait,
+    or raise `FACTORY_DAILY_RUNS`, then label again.
+- **The run ends with `agent:failed`.** Open the logs linked in the issue
+  comment and the step summary (result, cost, refusals). Turn or time limits
+  count as a failure. Retry with `agent:ready`, or `/agent <hint>` if the
+  cause was unclear. If it repeats, shrink the issue.
+- **The agent returns `blocked` (`agent:blocked`).** Read its questions in the
+  issue comment. Answer with `/agent <answers>`, or fix the issue text.
+- **The reviewer hits the round limit (`agent:needs-human`).** The PR comment
+  says it still asks for changes. Read the findings, then fix by hand, comment
+  `/agent <what to change>` on the PR, or raise `FACTORY_REVIEW_ROUNDS`.

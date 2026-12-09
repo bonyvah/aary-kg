@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "required": ["verdict", "summary", "findings"],
+  "properties": {
+    "verdict":  { "enum": ["approve", "changes"] },
+    "summary":  { "type": "string" },
+    "findings": { "type": "array", "items": { "type": "object",
+                  "required": ["severity", "path", "body"],
+                  "properties": {
+                    "severity": { "enum": ["blocker", "major", "minor"] },
+                    "path":     { "type": "string" },
+                    "line":     { "type": "integer", "minimum": 1 },
+                    "body":     { "type": "string" } } } }
+  }
+}

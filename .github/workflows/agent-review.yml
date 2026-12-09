@@ -1,0 +1,185 @@
+name: agent-review
+
+# The factory's reviewer: reads every push to an agent PR and either approves (as a comment) or
+# requests changes. Requested changes go back to the agent (agent.yml, dispatched with the
+# findings) until the round limit, then a person takes over.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [dev]
+
+permissions: {}
+
+# A new push makes a running review of the old one pointless.
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Only the agent's own branches, never forks (a fork's PR gets no secrets anyway).
+    if: >-
+      startsWith(github.head_ref, 'agent/issue-') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read          # count today's runs (budget)
+    steps:
+      - name: Limits
+        id: limits
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ENABLED: ${{ vars.FACTORY_ENABLED }}
+          DAILY_RUNS: ${{ vars.FACTORY_DAILY_RUNS || '20' }}
+          MAX_ROUNDS: ${{ vars.FACTORY_REVIEW_ROUNDS || '3' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const stop = (why) => { core.notice(`skip: ${why}`); core.setOutput('go', 'false'); };
+            if (process.env.ENABLED !== 'true') return stop('FACTORY_ENABLED is not true');
+
+            // Rounds so far: the factory's own reviews (marker + bot account) on this PR.
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
+            const rounds = reviews.filter((r) => r.user?.type === 'Bot' && r.body?.includes('<!-- factory:review -->')).length;
+            if (rounds >= Number(process.env.MAX_ROUNDS)) return stop(`${rounds} review rounds already: a person reviews from here`);
+
+            // Same daily budget as the agent: runs that upload an agent- or review- artifact.
+            const since = Date.now() - 24 * 3600 * 1000;
+            let used = 0;
+            for await (const { data } of github.paginate.iterator(github.rest.actions.listArtifactsForRepo, { owner, repo, per_page: 100 })) {
+              const recent = data.filter((a) => Date.parse(a.created_at) >= since);
+              used += recent.filter((a) => /^(agent|review)-/.test(a.name)).length;
+              if (recent.length < data.length) break;
+            }
+            if (used >= Number(process.env.DAILY_RUNS)) return stop(`budget: ${used} runs in 24 h`);
+
+            core.setOutput('issue', /^agent\/issue-(\d+)$/.exec(pr.head.ref)?.[1] ?? '');
+            core.setOutput('round', String(rounds + 1));
+            core.setOutput('go', 'true');
+
+      - id: app
+        if: steps.limits.outputs.go == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.limits.outputs.go == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}   # the PR as pushed, not the merge preview
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Inputs
+        if: steps.limits.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ISSUE: ${{ steps.limits.outputs.issue }}
+        run: |
+          gh issue view "$ISSUE" --json number,title,body > "$RUNNER_TEMP/issue.json"
+          git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/pr.diff"
+          echo "diff: $(wc -l < "$RUNNER_TEMP/pr.diff") lines" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Claude Code
+        if: steps.limits.outputs.go == 'true'
+        run: npm install -g @anthropic-ai/claude-code@${{ vars.CLAUDE_CODE_VERSION }}
+
+      - name: Review
+        id: review
+        if: steps.limits.outputs.go == 'true'
+        timeout-minutes: 20
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          ISSUE_FILE: ${{ runner.temp }}/issue.json
+          DIFF_FILE: ${{ runner.temp }}/pr.diff
+          RESULT: ${{ runner.temp }}/review.json
+        run: |
+          set -o pipefail
+          prompt="$(envsubst '$ISSUE_FILE $DIFF_FILE' < .github/factory/review.md)"
+          # Read-only: no Edit/Write, and only git commands that change nothing.
+          claude -p "$prompt" \
+            --model "${{ vars.FACTORY_REVIEW_MODEL || vars.FACTORY_MODEL }}" \
+            --max-turns 30 \
+            --add-dir "$RUNNER_TEMP" \
+            --allowedTools "Read,Glob,Grep,Bash(git diff*),Bash(git log*),Bash(git show*)" \
+            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Bash(git push*),Bash(gh *),Bash(curl *),Read(./.env*),Read(./backend/.env*)" \
+            --json-schema "$(cat .github/factory/review.schema.json)" \
+            --output-format json \
+            > "$RESULT"
+          jq -r '"| | |", "|---|---|",
+                 "| verdict | \(.structured_output.verdict // "none") |",
+                 "| findings | \(.structured_output.findings // [] | length) |",
+                 "| turns | \(.num_turns // "?") |",
+                 "| cost (estimate) | $\(.total_cost_usd // "?") |"' "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          [ "$(jq -r '.is_error' "$RESULT")" = "false" ] && [ "$(jq -r '.structured_output.verdict // ""' "$RESULT")" != "" ]
+
+      - name: Post
+        if: steps.review.outcome == 'success'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RESULT: ${{ runner.temp }}/review.json
+          ISSUE: ${{ steps.limits.outputs.issue }}
+          ROUND: ${{ steps.limits.outputs.round }}
+          MAX_ROUNDS: ${{ vars.FACTORY_REVIEW_ROUNDS || '3' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const res = JSON.parse(fs.readFileSync(process.env.RESULT, 'utf8'));
+            const { verdict, summary, findings = [] } = res.structured_output;
+            const clean = (s) => String(s ?? '').replace(/@(\w)/g, '@​$1');
+            const round = Number(process.env.ROUND);
+            const last = round >= Number(process.env.MAX_ROUNDS);
+            const item = (f) => `**${f.severity}** \`${f.path}${f.line ? `:${f.line}` : ''}\`: ${clean(f.body)}`;
+
+            const head = [
+              '<!-- factory:review -->',
+              `**Factory review, round ${round}/${process.env.MAX_ROUNDS}: ${verdict === 'approve' ? 'no blocking findings' : 'changes requested'}**`,
+              '', clean(summary),
+            ];
+            const foot = ['', `Run: ${process.env.RUN_URL} · ~$${res.total_cost_usd ?? '?'}`];
+            // Never APPROVE: a bot approval could satisfy a required review and let the PR merge
+            // without a person. "No blocking findings" is a comment; merging stays the owner's.
+            const event = verdict === 'changes' ? 'REQUEST_CHANGES' : 'COMMENT';
+            const inline = findings.filter((f) => f.line).map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: item(f) }));
+            const general = findings.filter((f) => !f.line).map((f) => `- ${item(f)}`);
+            try {
+              await github.rest.pulls.createReview({ owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event,
+                body: [...head, ...(general.length ? ['', ...general] : []), ...foot].join('\n'), comments: inline });
+            } catch (e) {
+              // A line outside the diff makes GitHub reject the whole review: post everything in the body.
+              core.warning(`inline comments rejected (${e.status}): posting them in the body`);
+              await github.rest.pulls.createReview({ owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event,
+                body: [...head, '', ...findings.map((f) => `- ${item(f)}`), ...foot].join('\n') });
+            }
+
+            if (verdict !== 'changes') return;
+            const issue_number = Number(process.env.ISSUE);
+            if (last) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:needs-human'] });
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number,
+                body: `The reviewer still requests changes after ${round} rounds. Over to a person: comment \`/agent <what to change>\` to send the agent again.` });
+              return;
+            }
+            // Back to the agent. Dispatch needs the App's "Actions: write" permission.
+            const feedback = ['The reviewer requested these changes:', '', ...findings.filter((f) => f.severity !== 'minor').map((f) => `- ${item(f)}`)].join('\n');
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'agent.yml', ref: 'dev',
+              inputs: { issue: String(issue_number), feedback: feedback.slice(0, 20000) } });
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.review.outcome != 'skipped' && steps.review.outcome != ''
+        with:
+          # The budget counts these: keep the review- prefix.
+          name: review-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review.json
+          retention-days: 14

@@ -1,16 +1,18 @@
 # Driving the agent factory
 
 The factory is a GitHub Actions setup that lets an agent work on issues without
-anyone watching. Two workflows run it: `agent.yml` (the worker) and
-`agent-review.yml` (the reviewer). This page tells you how to steer it.
+anyone watching. Three workflows run it: `agent.yml` (the worker),
+`agent-review.yml` (the reviewer) and `agent-merged.yml` (closes the issue). This page tells you how to steer it.
 
 ## The short version
 
 1. Write an issue from the Task or Bug template.
 2. Add the label `agent:ready`.
-3. The agent works, then opens a pull request into `dev`.
+3. The agent works on a branch linked to the issue (it shows under the issue's
+   Development section), then opens a pull request into `dev`.
 4. A reviewer checks the PR and sends findings back to the agent.
-5. You read the PR and merge it. The agent never touches `main`.
+5. You read the PR and merge it. Merging into `dev` closes the issue. The agent
+   never touches `main`.
 
 ## Labels
 

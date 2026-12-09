@@ -1,0 +1,37 @@
+name: agent-merged
+
+# Closes the agent's issue when its PR is merged into dev. GitHub's own "Closes #N" only fires on
+# merges into the default branch (main), and agent PRs go into dev.
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev]
+
+permissions: {}
+
+jobs:
+  close:
+    if: >-
+      github.event.pull_request.merged &&
+      startsWith(github.head_ref, 'agent/issue-') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const issue_number = Number(/^agent\/issue-(\d+)$/.exec(pr.head.ref)?.[1]);
+            if (!issue_number) return core.notice(`not an agent branch: ${pr.head.ref}`);
+
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+            if (issue.pull_request || issue.state !== 'open') return core.notice(`#${issue_number} is not an open issue`);
+
+            for (const name of ['agent:pr-open', 'agent:blocked', 'agent:needs-human', 'agent:failed'])
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name }).catch(() => {});
+            await github.rest.issues.createComment({ owner, repo, issue_number, body: `Done in #${pr.number}, merged into \`dev\`.` });
+            await github.rest.issues.update({ owner, repo, issue_number, state: 'closed', state_reason: 'completed' });

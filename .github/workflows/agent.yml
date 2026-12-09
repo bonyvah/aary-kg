@@ -1,15 +1,25 @@
 name: agent
 
+# The factory's worker: implements an issue, or continues it with feedback.
+#   - label an issue `agent:ready`            -> implement it, open a PR into dev
+#   - comment `/agent <text>` on the issue    -> continue (answer to the agent's questions)
+#   - comment `/agent <text>` on its PR       -> fix the PR with that feedback
+#   - the reviewer (agent-review.yml) dispatches this workflow with its findings
 on:
   issues:
     types: [labeled]
-  # Manual retry or backfill: run the agent on an issue without relabeling it.
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       issue:
         description: Issue number
         required: true
         type: number
+      feedback:
+        description: What to change (optional; with an open PR the agent fixes it)
+        required: false
+        type: string
 
 # Default to nothing; each job asks for what it needs.
 permissions: {}
@@ -21,61 +31,129 @@ env:
 
 jobs:
   gate:
-    # Cheap checks before anything expensive starts. Most label events end here.
+    # Cheap checks before anything expensive starts. Most events end here.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.label.name == 'agent:ready'
+      (github.event_name == 'issues' && github.event.label.name == 'agent:ready') ||
+      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/agent'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write          # swap labels, comment
-      pull-requests: read    # look for an existing agent PR
+      pull-requests: read    # find the agent PR
+      actions: read          # count today's runs (budget)
     outputs:
       issue: ${{ steps.check.outputs.issue }}
       branch: ${{ steps.check.outputs.branch }}
+      mode: ${{ steps.check.outputs.mode }}
+      feedback: ${{ steps.check.outputs.feedback }}
       go: ${{ steps.check.outputs.go }}
     steps:
       - id: check
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          ENABLED: ${{ vars.FACTORY_ENABLED }}   # kill switch: repo variable, not a code change
+          ENABLED: ${{ vars.FACTORY_ENABLED }}             # kill switch: repo variable, not a code change
+          DAILY_RUNS: ${{ vars.FACTORY_DAILY_RUNS || '20' }} # agent + review runs per 24 h, all issues
         with:
           script: |
             const { owner, repo } = context.repo;
-            const number = Number(context.payload.inputs?.issue ?? context.payload.issue.number);
-            const stop = (why) => { core.notice(`skip #${number}: ${why}`); core.setOutput('go', 'false'); };
+            const payload = context.payload;
+            const event = context.eventName;
+            const say = (issue_number, body) => github.rest.issues.createComment({ owner, repo, issue_number, body });
+            const stop = (why) => { core.notice(`skip: ${why}`); core.setOutput('go', 'false'); };
 
             if (process.env.ENABLED !== 'true') return stop('FACTORY_ENABLED is not true');
 
-            // Only people with write access may start an agent (labels can be set by triage roles too).
-            const actor = context.actor;
-            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
-            if (!['admin', 'write', 'maintain'].includes(perm.permission)) return stop(`${actor} has ${perm.permission}`);
+            // --- which issue, and what feedback ---
+            let number;
+            let feedback = '';
+            if (event === 'issues') {
+              number = payload.issue.number;
+            } else if (event === 'workflow_dispatch') {
+              // Only people (or the App) with write access can dispatch: GitHub checks that itself.
+              number = Number(payload.inputs.issue);
+              feedback = payload.inputs.feedback ?? '';
+            } else {
+              feedback = payload.comment.body.replace(/^\/agent\b/, '').trim();
+              if (payload.issue.pull_request) {
+                const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: payload.issue.number });
+                const m = /^agent\/issue-(\d+)$/.exec(pr.head.ref);
+                if (!m || pr.head.repo?.full_name !== `${owner}/${repo}`) return stop('not an agent PR');
+                number = Number(m[1]);
+              } else {
+                number = payload.issue.number;
+              }
+              if (!feedback) {
+                await say(payload.issue.number, 'Write what to change after `/agent`.');
+                return stop('empty /agent command');
+              }
+            }
+
+            // Labels and comments can come from anyone on a public repo: only write access starts a run.
+            if (event !== 'workflow_dispatch') {
+              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: context.actor });
+              if (!['admin', 'write', 'maintain'].includes(perm.permission)) return stop(`${context.actor} has ${perm.permission}`);
+            }
 
             const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number });
-            if (issue.state !== 'open') return stop('issue is closed');
-            if (issue.pull_request) return stop('that is a PR, not an issue');
-            if (issue.labels.some((l) => l.name === process.env.RUNNING_LABEL)) return stop('already running');
+            if (issue.state !== 'open') return stop(`#${number} is closed`);
+            if (issue.pull_request) return stop(`#${number} is a PR, not an issue`);
+            if (issue.labels.some((l) => l.name === process.env.RUNNING_LABEL)) {
+              if (feedback) await say(number, 'The agent is already running on this issue; send the feedback again when it has finished.');
+              return stop('already running');
+            }
 
             // The template is the spec: no acceptance checks, no run.
-            if (!/### Acceptance checks\s+[\s\S]*- \[ \]/.test(issue.body ?? '')) {
-              await github.rest.issues.createComment({ owner, repo, issue_number: number,
-                body: 'Agent not started: the issue has no acceptance checks. Use the Task or Bug template.' });
+            if (!/### Acceptance checks\s+[\s\S]*- \[[ x]\]/.test(issue.body ?? '')) {
+              await say(number, 'Agent not started: the issue has no acceptance checks. Use the Task or Bug template.');
               await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
               return stop('no acceptance checks');
             }
 
+            // --- budget: runs that reached the agent (they upload an artifact), last 24 h ---
+            const since = Date.now() - 24 * 3600 * 1000;
+            let used = 0;
+            for await (const { data } of github.paginate.iterator(github.rest.actions.listArtifactsForRepo, { owner, repo, per_page: 100 })) {
+              const recent = data.filter((a) => Date.parse(a.created_at) >= since);
+              used += recent.filter((a) => /^(agent|review)-/.test(a.name)).length;
+              if (recent.length < data.length) break;   // newest first: the rest is older
+            }
+            if (used >= Number(process.env.DAILY_RUNS)) {
+              await say(number, `Agent not started: the daily limit of ${process.env.DAILY_RUNS} runs is used up. Try again later.`);
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
+              return stop(`budget: ${used} runs in 24 h`);
+            }
+
+            // --- implement or fix: an open PR on the branch means fix ---
             const branch = `agent/issue-${number}`;
             const { data: prs } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${branch}` });
-            if (prs.length) return stop(`PR #${prs[0].number} is already open`);
+            const mode = prs.length ? 'fix' : 'implement';
+            if (mode === 'fix' && !feedback) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
+              await say(number, `PR #${prs[0].number} is open. Comment \`/agent <what to change>\` on it instead.`);
+              return stop(`PR #${prs[0].number} is already open`);
+            }
 
-            // Claim the issue: running label on, trigger label off (relabel = retry later).
+            // When answering the agent's questions, hand it its own questions back too. Only the
+            // factory's comments (marker + a bot account, which a person cannot fake) count.
+            let questions = '';
+            if (feedback) {
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+              const asked = comments.filter((c) => c.user?.type === 'Bot' && c.body?.includes('<!-- factory:questions -->')).pop();
+              questions = asked?.body ?? '';
+            }
+
+            // Claim the issue: running on; trigger and old results off (relabel = retry later).
             await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: [process.env.RUNNING_LABEL] });
-            await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: process.env.TRIGGER_LABEL }).catch(() => {});
+            for (const name of [process.env.TRIGGER_LABEL, 'agent:failed', 'agent:blocked', 'agent:needs-human'])
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name }).catch(() => {});
 
             core.setOutput('issue', String(number));
             core.setOutput('branch', branch);
+            core.setOutput('mode', mode);
+            core.setOutput('feedback', JSON.stringify({ from: context.actor, text: feedback.slice(0, 20000), previous_questions: questions.slice(0, 10000) }));
             core.setOutput('go', 'true');
+            await core.summary.addRaw(`#${number}: ${mode}${feedback ? ' with feedback' : ''}, ${used + 1}/${process.env.DAILY_RUNS} runs today`).write();
 
   run:
     needs: gate
@@ -90,8 +168,8 @@ jobs:
       contents: read          # pushes go through the App token below, not GITHUB_TOKEN
       issues: write
     steps:
-      # PRs and pushes made with GITHUB_TOKEN do NOT trigger other workflows, so CI would never run
-      # on the agent's PR. A GitHub App token avoids that and can be scoped to this repo.
+      # PRs and pushes made with GITHUB_TOKEN do NOT trigger other workflows, so CI and the reviewer
+      # would never run on the agent's PR. A GitHub App token avoids that and is scoped to this repo.
       - id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -104,21 +182,23 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           fetch-depth: 0
           # The agent can run any code (uv run, pnpm): keep the App token out of .git/config.
-          # Piece 3 pushes with the token passed in explicitly, after the checks.
+          # The Push step passes it in for one command only, after the checks.
           persist-credentials: false
 
       - name: Branch
+        id: branch
         env:
           BRANCH: ${{ needs.gate.outputs.branch }}
         run: |
           git config user.name  "factory[bot]"
           git config user.email "factory[bot]@users.noreply.github.com"
-          # A retry continues the earlier branch instead of starting over.
+          # A retry or a fix continues the earlier branch instead of starting over.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             git switch --track "origin/$BRANCH"
           else
             git switch -c "$BRANCH"
           fi
+          echo "start=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"   # to count this run's own commits
 
       # --- the stack the agent's `make check` needs ---
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
@@ -134,69 +214,202 @@ jobs:
         # Pin it: a new CLI version can change flags or defaults under a running factory.
         run: npm install -g @anthropic-ai/claude-code@${{ vars.CLAUDE_CODE_VERSION }}
 
-      # The issue goes to a file outside the repo. The prompt points at it; the issue's text never
-      # becomes part of a shell command.
+      # The issue and the feedback go to files outside the repo. The prompt points at them; their
+      # text never becomes part of a shell command.
       - name: Issue
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE: ${{ needs.gate.outputs.issue }}
-        run: gh issue view "$ISSUE" --json number,title,body,labels > "$RUNNER_TEMP/issue.json"
+          FEEDBACK: ${{ needs.gate.outputs.feedback }}
+        run: |
+          gh issue view "$ISSUE" --json number,title,body,labels > "$RUNNER_TEMP/issue.json"
+          printf '%s' "$FEEDBACK" > "$RUNNER_TEMP/feedback.json"
       - name: Deps
         run: |
           uv sync --frozen --python 3.12 --project backend
           pnpm --dir frontend install --frozen-lockfile
       - name: Agent
         id: agent
-        timeout-minutes: 50                 # the step, not the job: the release step still runs
+        timeout-minutes: 50                 # the step, not the job: the steps after it still run
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Strip the CLI's own credentials from everything the agent runs (on by default in
+          # Actions; explicit so a CLI upgrade cannot turn it off silently).
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           ISSUE_FILE: ${{ runner.temp }}/issue.json
+          FEEDBACK_FILE: ${{ runner.temp }}/feedback.json
+          MODE: ${{ needs.gate.outputs.mode }}
           RESULT: ${{ runner.temp }}/result.json
         run: |
           set -o pipefail
-          prompt="$(envsubst '$ISSUE_FILE' < .github/factory/implement.md)"   # the prompt is a file in the repo, reviewed like code
+          # The prompt is a file in the repo, reviewed like code. Only these variables are filled in.
+          prompt="$(envsubst '$ISSUE_FILE $FEEDBACK_FILE $MODE' < .github/factory/implement.md)"
 
           claude -p "$prompt" \
             --model "${{ vars.FACTORY_MODEL }}" \
             --max-turns 50 \
             --permission-mode acceptEdits \
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make check),Bash(make test),Bash(make migrations-check),Bash(uv run *),Bash(pnpm *),Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git add *),Bash(git commit *)" \
-            --disallowedTools "Bash(git push*),Bash(gh *),Bash(curl *),Read(./.env*),Read(./backend/.env*)" \
+            --add-dir "$RUNNER_TEMP" \
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make check),Bash(make test),Bash(make migrations-check),Bash(uv run *),Bash(pnpm *),Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git show*),Bash(git add *),Bash(git commit *)" \
+            --disallowedTools "Bash(git push*),Bash(gh *),Bash(curl *),Bash(wget *),Read(./.env*),Read(./backend/.env*)" \
             --json-schema "$(cat .github/factory/outcome.schema.json)" \
             --output-format json \
             > "$RESULT"
 
+      # The run's log in the step summary: what it cost, how long, what it was refused.
       - name: Report
         if: always() && steps.agent.outcome != 'skipped'
         env:
           RESULT: ${{ runner.temp }}/result.json
         run: |
-          # Field names: print the file once and check them against the CLI version you pinned.
-          jq -r '"cost: $\(.total_cost_usd // "?")  session: \(.session_id // "?")"' "$RESULT" >> "$GITHUB_STEP_SUMMARY" || true
-          jq '.structured_output // {}' "$RESULT" > "$RUNNER_TEMP/outcome.json" || echo '{}' > "$RUNNER_TEMP/outcome.json"
+          jq '.structured_output // {}' "$RESULT" > "$RUNNER_TEMP/outcome.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/outcome.json"
+          jq -r '
+            "| | |", "|---|---|",
+            "| result | \(.subtype // "?") (\(.terminal_reason // "?")) |",
+            "| status | \(.structured_output.status // "none") |",
+            "| turns | \(.num_turns // "?") |",
+            "| cost (estimate) | $\(.total_cost_usd // "?") |",
+            "| time | \(((.duration_ms // 0) / 1000 | floor))s |",
+            "| denied tools | \(.permission_denials // [] | length) |",
+            "",
+            (.permission_denials // [] | map("- `\(.tool_name)`: `\(.tool_input | tostring | .[0:200])`") | .[])
+          ' "$RESULT" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no result.json" >> "$GITHUB_STEP_SUMMARY"
 
-      # The prompt says never to touch the factory's own files; this makes it a rule, not advice.
-      # Piece 3's push must come after this step, so a failure here means nothing is pushed.
-      - name: Protected paths
+      # Two verdicts, in order: the CLI's (did the run finish?), then the agent's (done or blocked?).
+      # Turn and time limits end a run without a valid outcome; only the CLI can say so.
+      - name: Decide
+        id: decide
+        if: steps.agent.outcome == 'success'
+        env:
+          RESULT: ${{ runner.temp }}/result.json
+          OUTCOME: ${{ runner.temp }}/outcome.json
+          START: ${{ steps.branch.outputs.start }}
         run: |
-          touched="$(git diff --name-only "origin/$BASE_BRANCH...HEAD" | grep -E '^(\.github/|\.claude/|AGENTS\.md$)' || true)"
-          if [ -n "$touched" ]; then
-            echo "::error::The agent changed protected files; nothing will be pushed:"
-            echo "$touched"
-            { echo "### Refused: protected files changed"; echo '```'; echo "$touched"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
+          if [ "$(jq -r '.is_error' "$RESULT")" != "false" ] || [ "$(jq -r '.subtype' "$RESULT")" != "success" ]; then
+            echo "::error::the run ended as $(jq -r '"\(.subtype) / \(.terminal_reason)"' "$RESULT")"
+            exit 1                                   # Release marks agent:failed
           fi
+          status="$(jq -r '.status // "none"' "$OUTCOME")"
+          new="$(git rev-list --count "$START..HEAD")"
+          [ -z "$(git status --porcelain)" ] || echo "::warning::the agent left uncommitted changes; they are not pushed"
+
+          # The prompt says never to touch the factory's own files; this makes it a rule, not advice.
+          # Three dots: compared with where the branch left dev, so newer dev commits don't count.
+          touched="$(git diff --name-only "origin/$BASE_BRANCH...HEAD" | grep -E '^(\.github/|\.claude/|AGENTS\.md$|frontend/e2e/visual/__screenshots__/)' || true)"
+
+          if   [ -n "$touched" ];                        then verdict=refused
+          elif [ "$status" = blocked ];                  then verdict=blocked
+          elif [ "$status" = done ] && [ "$new" -gt 0 ]; then verdict=pr
+          elif [ "$status" = done ];                     then verdict=nochange
+          else echo "::error::no valid outcome (status: $status)"; exit 1
+          fi
+          {
+            echo "verdict=$verdict"
+            echo "new=$new"
+            # PR title: the branch's first commit subject (conventional, written for this issue).
+            echo "title=$(git log --reverse --format=%s "origin/$BASE_BRANCH..HEAD" | head -1)"
+            echo "touched<<EOF"; echo "$touched"; echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "verdict: **$verdict**, $new new commit(s)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push
+        if: steps.decide.outputs.verdict == 'pr' || (steps.decide.outputs.verdict == 'blocked' && steps.decide.outputs.new != '0')
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ needs.gate.outputs.branch }}
+        run: |
+          # The token lives in this one command, never in .git/config (the agent ran in this checkout).
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          # No --force: a retry continued this branch, so this is a fast-forward. If not, failing is right.
+          git -c "http.https://github.com/.extraheader=$auth" push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Publish
+        if: steps.decide.outputs.verdict != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          VERDICT: ${{ steps.decide.outputs.verdict }}
+          TITLE: ${{ steps.decide.outputs.title }}
+          TOUCHED: ${{ steps.decide.outputs.touched }}
+          OUTCOME: ${{ runner.temp }}/outcome.json
+          RESULT: ${{ runner.temp }}/result.json
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          BRANCH: ${{ needs.gate.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          # App token: a PR opened with GITHUB_TOKEN would not start CI or the reviewer.
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const issue_number = Number(process.env.ISSUE);
+            const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
+            const out = read(process.env.OUTCOME);
+            const res = read(process.env.RESULT);
+            // The agent wrote these strings: they go into Markdown, never into a shell, and cannot @mention people.
+            const clean = (s) => String(s ?? '').replace(/@(\w)/g, '@​$1');
+            const label = (name) => github.rest.issues.addLabels({ owner, repo, issue_number, labels: [name] });
+            const comment = (n, body) => github.rest.issues.createComment({ owner, repo, issue_number: n, body });
+            const run = `Run: ${process.env.RUN_URL} · ${res.num_turns ?? '?'} turns · ~$${res.total_cost_usd ?? '?'}`;
+
+            const head = `${owner}:${process.env.BRANCH}`;
+            const { data: open } = await github.rest.pulls.list({ owner, repo, head, state: 'open' });
+            const pr = open[0];
+
+            switch (process.env.VERDICT) {
+              case 'pr': {
+                const checks = (out.checks ?? []).map((c) => `- [x] ${clean(c.check)}\n  ${clean(c.verified_by)}`).join('\n');
+                const body = [
+                  `Refs #${issue_number}`,   // "Closes" only fires when the change reaches main
+                  '', '## Summary', clean(out.summary),
+                  '', '## Acceptance checks', checks || '_none reported_',
+                  '', run,
+                ].join('\n');
+                if (pr) {
+                  // A fix round: keep the PR, refresh its body, say what changed.
+                  await github.rest.pulls.update({ owner, repo, pull_number: pr.number, body });
+                  await comment(pr.number, `Pushed changes.\n\n${clean(out.summary)}\n\n${run}`);
+                } else {
+                  const { data: created } = await github.rest.pulls.create({ owner, repo,
+                    head: process.env.BRANCH, base: 'dev', title: process.env.TITLE || `Issue #${issue_number}`, body });
+                  await comment(issue_number, `Pull request: #${created.number}`);
+                }
+                await label('agent:pr-open');
+                break;
+              }
+              case 'blocked': {
+                const qs = (out.questions ?? []).map((q, i) => `${i + 1}. ${clean(q)}`).join('\n');
+                await label('agent:blocked');
+                await comment(issue_number, [
+                  '<!-- factory:questions -->',
+                  'The agent stopped and needs an answer.', '', clean(out.summary), '', qs || '_no questions given_', '',
+                  'Answer with a comment starting with `/agent`, e.g. `/agent 1. yes 2. use the red button`.', '',
+                  `Branch: \`${process.env.BRANCH}\` · ${run}`,
+                ].join('\n'));
+                break;
+              }
+              case 'nochange':
+                await label('agent:needs-human');
+                await comment(pr?.number ?? issue_number, `The agent made no new commits.\n\n${clean(out.summary)}\n\n${run}`);
+                break;
+              case 'refused':
+                await label('agent:needs-human');
+                await comment(issue_number, ['Not pushed: the agent changed protected files.', '```', process.env.TOUCHED, '```', run].join('\n'));
+                break;
+            }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && steps.agent.outcome != 'skipped'
         with:
-          name: agent-${{ needs.gate.outputs.issue }}-${{ github.run_attempt }}
+          # The gate counts these per day (budget): keep the agent- prefix.
+          name: agent-${{ needs.gate.outputs.issue }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/result.json
             ${{ runner.temp }}/outcome.json
+            ${{ runner.temp }}/feedback.json
           retention-days: 14
 
-      # Always release the claim; say what happened on the issue.
+      # Always release the claim; on a crash, say so on the issue.
       - name: Release
         if: always()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -212,5 +425,5 @@ jobs:
             if (process.env.OUTCOME !== 'success') {
               await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:failed'] });
               await github.rest.issues.createComment({ owner, repo, issue_number,
-                body: `Agent run ended: **${process.env.OUTCOME}**. Logs: ${process.env.RUN_URL}` });
+                body: `Agent run ended: **${process.env.OUTCOME}**. Logs: ${process.env.RUN_URL}\nRetry: label \`agent:ready\` again, or comment \`/agent <hint>\`.` });
             }

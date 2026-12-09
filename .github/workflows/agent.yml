@@ -233,9 +233,9 @@ jobs:
         timeout-minutes: 50                 # the step, not the job: the steps after it still run
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # Strip the CLI's own credentials from everything the agent runs (on by default in
-          # Actions; explicit so a CLI upgrade cannot turn it off silently).
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          # In Actions the CLI already strips its own credentials from everything the agent runs.
+          # Do not set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 here: explicitly on, it also requires the
+          # Bash sandbox (bubblewrap + socat), and every Bash call fails without it.
           ISSUE_FILE: ${{ runner.temp }}/issue.json
           FEEDBACK_FILE: ${{ runner.temp }}/feedback.json
           MODE: ${{ needs.gate.outputs.mode }}

@@ -65,4 +65,8 @@ factory uses to push and comment. They are setup, not tuning.
 - Boxes ticked under "Needs the owner" make the agent stop and ask.
 - The agent may not change `.github/`, `.claude/`, `AGENTS.md`, committed
   screenshots or the `Makefile` check targets. If the task needs that, it stops.
-- To stop everything at once, set `FACTORY_ENABLED` to anything but `true`.
+
+## Turning it off
+
+Set `FACTORY_ENABLED` to anything but `true` (or delete it). Nothing new
+starts. Set it back to `true` to resume.

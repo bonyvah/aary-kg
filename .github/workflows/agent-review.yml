@@ -147,9 +147,10 @@ jobs:
               '', clean(summary),
             ];
             const foot = ['', `Run: ${process.env.RUN_URL} · ~$${res.total_cost_usd ?? '?'}`];
-            // Never APPROVE: a bot approval could satisfy a required review and let the PR merge
-            // without a person. "No blocking findings" is a comment; merging stays the owner's.
-            const event = verdict === 'changes' ? 'REQUEST_CHANGES' : 'COMMENT';
+            // Always a plain COMMENT, the verdict is in the body. The App opened the PR, and GitHub
+            // refuses REQUEST_CHANGES (and APPROVE) on your own PR. APPROVE is unwanted anyway: a
+            // bot approval could satisfy a required review and merge without a person.
+            const event = 'COMMENT';
             const inline = findings.filter((f) => f.line).map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: item(f) }));
             const general = findings.filter((f) => !f.line).map((f) => `- ${item(f)}`);
             try {

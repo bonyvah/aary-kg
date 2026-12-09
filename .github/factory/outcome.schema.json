@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "required": ["status", "summary"],
+  "properties": {
+    "status":   { "enum": ["done", "blocked"] },
+    "summary":  { "type": "string" },
+    "checks":   { "type": "array", "items": { "type": "object",
+                  "required": ["check", "verified_by"],
+                  "properties": { "check": {"type": "string"}, "verified_by": {"type": "string"} } } },
+    "questions": { "type": "array", "items": { "type": "string" } }
+  }
+}

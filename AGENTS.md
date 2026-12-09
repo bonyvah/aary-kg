@@ -18,7 +18,7 @@ Small userbase (a handful of admins, a few dozen users). Do not over-engineer.
   - Make atomic commits: one logical change each (one component, one screen, one fix), and the code builds, lints and passes tests at every commit. Don't mix refactors, formatting or unrelated files into a feature commit.
   - Commit messages: conventional style (`feat(ui): add AnswerTile`), imperative, with a body when the why isn't obvious.
   - Push to `dev` after each finished task and tell me what changed and how to check it (the route to open, the command to run). Never force-push.
-  - `Closes #N` in a commit message only closes the issue once the commit reaches `main`, so tell me which issues a push to `dev` resolves.
+  - `dev` is the default branch: `Closes #N` in a commit message or PR body closes the issue when it lands on `dev`. Still tell me which issues a push resolves.
 - After building UI, tell me which route to open so I can check it visually. Do not claim a UI is "polished" without me seeing it.
 
 ## Factory (agents working unattended)

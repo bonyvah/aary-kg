@@ -14,7 +14,7 @@ resort: they only pass when the frontend, the backend, Postgres and Redis all wo
 3. Once: `cd frontend && pnpm exec playwright install chromium`
 4. `cd frontend && E2E_LOGIN=qa E2E_PASSWORD='...' pnpm e2e`
 
-`pnpm e2e admin` (or `contest`, `game`) runs one file. Other settings: `E2E_BASE_URL` (default
+`pnpm e2e admin` (or `contest`, `game`, `exam`, `survey`, `images`, `library`) runs one file. Other settings: `E2E_BASE_URL` (default
 `http://localhost:3000`), `E2E_CHROMIUM` (path to a Chromium you already have).
 
 The tests create users, quizzes, contests and games with random names and leave them behind:

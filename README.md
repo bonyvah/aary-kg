@@ -122,24 +122,76 @@ Set `API_URL` for the frontend if the backend is not on `http://localhost:8000`.
 
 ## Checks
 
+`make check` is the gate: nothing is merged without it. It runs ruff, ruff format, pyright, the
+migrations check (models and migrations must agree), pytest with a 95% coverage floor, eslint, tsc,
+the `pnpm check` scripts (scoring, player and host flows, forms, quiz import, surveys, message files), the production build and the player
+bundle check (the player side must load no staff code).
+
 ```bash
-# one time: the tests use their own database (and Redis db 15) and empty them, never your dev data
-docker compose exec postgres createdb -U postgres aary_test
-
-cd backend
-uv run ruff check . && uv run ruff format --check . && uv run pytest
-
-cd ../frontend
-pnpm lint && pnpm exec tsc --noEmit && pnpm check && pnpm build && pnpm check:bundle
-
-# with a whole stack running (see frontend/e2e/README.md): real browsers, host and phone-sized players
-E2E_LOGIN=<admin login> E2E_PASSWORD=<password> pnpm e2e
-# and a game with up to 200 players (see docs/load-test.md)
+make check              # everything above; needs only Postgres and Redis (it starts them)
+make test               # just the backend tests
+make migrations-check   # just the models against the migrations
+make audit              # secrets in the git history, vulnerable dependencies (docker, network)
 ```
 
-The backend tests default to `postgresql+asyncpg://postgres@localhost:5432/aary_test`. If your Postgres needs a password (the docker one does), set `AARY_TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/aary_test`.
+The backend tests use their own database (`aary_test`) and Redis db 15 and empty them: never your
+development data.
 
-GitHub Actions runs the first two groups on every push to `main`.
+### Browser tests (e2e)
+
+Real browsers against a whole running stack: a host on a projector-sized screen and phone-sized
+players. The suites, in `frontend/e2e/`: `admin` (users, groups, a superadmin correcting a game),
+`contest` (two jury members), `game` (join by link, refused names, kick, refresh mid-game, early
+close, podium, report), `exam`, `survey` (anonymity), `images` (upload to S3, shown to players)
+and `library` (hosting another teacher's quiz, PDF and Excel exports).
+
+As CI runs them, in the Playwright image against a production build with seeded accounts:
+
+```bash
+make e2e-stack          # start the stack the tests use and seed it (stops other compose containers)
+make e2e-ci             # every suite
+make visual             # compare key screens (ru and ky) with the committed screenshots
+```
+
+Against your own running stack instead: `make e2e LOGIN=<admin> PASSWORD=<password>`. They create
+users, quizzes and games with random names and leave them behind: **never run them against a real
+database.** Details: `frontend/e2e/README.md`.
+
+### Visual snapshots
+
+`make visual` compares the player join, staff login, `/design` and the game screens (player and
+host: question, answered, result, leaderboard, podium) in both languages. After an intended visual
+change, `make visual-update` retakes them; look at every changed PNG before committing it.
+Details: `frontend/e2e/visual/README.md`.
+
+### Load test
+
+A game with up to 200 players: `docs/load-test.md`.
+
+### CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `dev` and `main` and every pull
+request into `dev`: backend, frontend, the Docker images, the browser tests and the visual
+snapshots. A failed visual run uploads the differing screenshots as an artifact. `security.yml`
+scans for secrets and vulnerable dependencies on every push and weekly.
+
+## Contributing
+
+`dev` is the default branch; `main` is the owner's. Work goes into `dev`, by direct commit or a pull
+request from a short-lived branch. Commits are atomic and conventional (`feat(ui): add AnswerTile`),
+and every commit passes `make check`. A bug fix starts with a regression test that fails without it.
+
+New work starts as an issue from the **Task** or **Bug** template (`.github/ISSUE_TEMPLATE/`): its
+acceptance checks are the spec. `make seed` creates demo accounts for every role (password
+`manas-2026-dev`, development database only).
+
+### The agent factory
+
+An issue labelled `agent:ready` is picked up by a coding agent on GitHub Actions: it implements the
+issue on `agent/issue-N`, runs `make check` and opens a pull request into `dev`, or asks its
+questions on the issue. A second agent reviews every push and sends its findings back, up to three
+rounds. You talk to it with `/agent <text>` comments, and merging stays yours. How to drive it,
+its labels, limits and troubleshooting: `docs/factory.md`. The rules both agents follow: `AGENTS.md`.
 
 ## Documents
 
@@ -151,6 +203,10 @@ GitHub Actions runs the first two groups on every push to `main`.
 | `docs/contest-scoring.md` | how a contest is scored and ranked |
 | `docs/deploy.md` | running it in containers, what a proxy in front must do, backups |
 | `docs/load-test.md` | the load test and its results |
+| `docs/factory.md` | the agent factory: labels, `/agent`, limits, troubleshooting |
+| `docs/rulesets/` | the branch protection rules of `dev` and `main` |
+| `frontend/e2e/README.md` | the browser tests |
+| `frontend/e2e/visual/README.md` | the visual snapshots |
 
 ## Roadmap
 
@@ -165,9 +221,10 @@ GitHub Actions runs the first two groups on every push to `main`.
 
 ```
 aary-kg/
-  frontend/   # Next.js app
-  backend/    # FastAPI app
-  docs/       # decisions and protocol spec
+  frontend/   # Next.js app; e2e/ holds the browser tests and visual snapshots
+  backend/    # FastAPI app; tests/ holds the pytest suite
+  docs/       # decisions, protocol spec, the agent factory
+  .github/    # CI, security scans, issue templates, the agent factory's workflows and prompts
   design-system/  # tokens, component styles, avatars
   design-refs/    # screen designs
 ```
